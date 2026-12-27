@@ -21,7 +21,7 @@ const bots = {
   bagageira: (c, s) => {
     if (s.t - u <= 3 * L) return; u = s.t; const z = s.z; let m = null;
     z.pc.forEach((p, k) => z.g.forEach((_, i) => { const x = i % 7, y = Math.floor(i / 7); if (!c.cabe(z.g, p.f, x, y)) return; const g = z.g.slice(); p.f.forEach(([a, b]) => { g[(y + b) * 7 + x + a] = '1'; }); let v = 0; for (let r = 0; r < 7; r++) for (const n of [g.slice(r * 7, r * 7 + 7).filter(Boolean).length, [0, 1, 2, 3, 4, 5, 6].filter((q) => g[q * 7 + r]).length]) v += n * n * (n === 7 ? 5 : 1); if (!m || v > m.v) m = { v, k, i }; }));
-    if (m) { c.setState({ z: { ...c.state.z, sel: m.k } }); c.pousar(m.i); }
+    if (m) { c.mala(m.k); c.pousar(m.i); }
   },
   agulhas: (c, s) => {
     if (s.t - u < 0.9 * L) return; let b = null;
@@ -42,7 +42,16 @@ const bots = {
 };
 const semBuracos = (v, p) => { for (const k in v) { const x = v[k]; if (x === undefined && k !== 'sitio' && k !== 'fora') falha('vista sem valor em ' + p + k); else if (typeof x === 'number' && isNaN(x)) falha('NaN em ' + p + k); else if (x && typeof x === 'object') semBuracos(x, p + k + '.'); } };
 function jogar(jogo, nv, lento) { return Math.round([4242, 77, 901, 15].reduce((a, s) => a + umaVez(jogo, nv, lento, s), 0) / 4); }
-function umaVez(jogo, nv, lento, semente) { plano = {}; const c = new Jogo({ jogo, nv, min: 3, semente }); u = 0; L = lento; for (let i = 0; c.state.t < c.dur; i++) { c.avancar(1 / 60); bots[jogo](c, c.state); if (i % 60 === 0 && lento === 1) semBuracos(c.vista(), jogo + '.'); } return c.state.ganho; }
+// Os automáticos jogam por toques, como no telemóvel. No fim o servidor refaz a partida, aos bocados, e tem de dar igual.
+const TOQUES = { decidir: (s, v) => [0, +v], responder: (s, v) => [0, Math.max(0, s.v.pgs[s.v.j].op.indexOf(v))], dar: (s, v) => [0, MOEDAS.indexOf(v)], pegar: (s, v) => [1, v], digito: (s, v) => [0, v - 1], mala: (s, v) => [1, v], alavanca: (s, v) => [0, v > 0 ? 1 : 0], contar: (s, v) => [0, s.l.op.indexOf(v)], entregar: (s, v) => [0, s.o.l.indexOf(v)] };
+for (const k of ['sentar', 'tocarNo', 'bater', 'apontar', 'letra', 'pousar', 'tocarVia', 'girar', 'escolher', 'mudarVia']) TOQUES[k] = (s, v) => [0, v];
+function porToques(c) { for (const k in TOQUES) c[k] = (v) => { const p = TOQUES[k](c.state, v); delete c[k]; const antes = {}; for (const q in TOQUES) { antes[q] = c[q]; delete c[q]; } c.fazer(...p); Object.assign(c, antes); porToques(c); }; return c; }
+function conferir(c, d) {
+  const r = new Jogo(d), outro = new Jogo({ ...d, semente: d.semente + 1 }), l = c.registo;
+  for (let i = 0; i < l.length; i += 30) { if (!r.repetir(l.slice(i, i + 30))) falha(d.jogo + ': o servidor recusou um toque verdadeiro'); outro.ate(r.n); } // dois jogos ao mesmo tempo não se misturam
+  r.ate(r.total); if (r.state.ganho !== c.state.ganho || r.maior !== c.maior) falha(`${d.jogo}: telemóvel ${c.state.ganho}, servidor ${r.state.ganho}`);
+}
+function umaVez(jogo, nv, lento, semente) { plano = {}; const d = { jogo, nv, min: 2.37, semente }, c = porToques(new Jogo(d)); u = 0; L = lento; for (let i = 0; c.state.t < c.dur; i++) { c.avancar(1 / 60); bots[jogo](c, c.state); if (i % 60 === 0 && lento === 1) semBuracos(c.vista(), jogo + '.'); } conferir(c, d); return c.state.ganho; }
 for (const jogo of Object.keys(JOGOS)) for (const nv of [0, 1]) {
   const bom = jogar(jogo, nv, 1), fraco = jogar(jogo, nv, 1.8);
   console.log(jogo.padEnd(11), 'nível', nv + 1, '  bom', String(bom).padStart(5), '  lento', String(fraco).padStart(5));

@@ -44,6 +44,8 @@ export function comboio(id) {
   const base = instante(m[1], v[4]), par = PADROES[v[3]].map(([e, c, p]) => ({ nome: ESTACOES[e], chega: base + c * MINUTO, parte: base + p * MINUTO }));
   return { id, n: +m[2], par, destino: par.at(-1).nome, origem: par[0].nome, inicio: par[0].parte, fim: par.at(-1).chega };
 }
+// Linhas de que um comboio faz parte (pode ser mais de uma).
+export const linhasDe = (id) => { const v = VIAGENS[String(id).split('.')[1]]; return v ? Object.keys(LINHAS).filter((l) => v[0].includes(l[0])) : []; };
 // Comboios que param numa estação, por ordem de partida. Inclui os que já partiram dela e ainda vão a andar.
 export function partidas(linha, estacao, agora) {
   const r = [], hoje = diaDe(agora);

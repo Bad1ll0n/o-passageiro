@@ -1,7 +1,8 @@
 import { montar } from './motor.js';
 import { JOGOS, Viagem, sortear, gerador } from './viagem.js';
 import { LINHAS, estacoes, partidas, horaDe, diaDe } from './horario.js';
-import { Jogo } from './jogos.js';
+import { Jogo, TIQUES } from './jogos.js';
+import { NIVEIS, MEDALHAS, nivelDe } from './premios.js';
 import { cena, ICONES } from './cena.js';
 import { som } from './som.js';
 
@@ -10,11 +11,11 @@ const guardar = { ler(k, d) { try { return JSON.parse(localStorage.getItem('pass
 const BOTS = [{ id: 'b0', nome: 'gaivota' }, { id: 'b1', nome: 'bica_cheia' }, { id: 'b2', nome: 'maré' }], CORES = ['#FFC22E', '#4FD8FF', '#FF6F7D', '#7BE58B', '#C5A6FF', '#FF9A5C'];
 const semente = () => Math.floor(Math.random() * 1e9), num = (n) => String(Math.round(n));
 
-let ecra = 'inicio';          // inicio | treino | linha | estacao | partidas | espera | amigos | cais | viagem
+let ecra = 'inicio';          // inicio | treino | linha | estacao | partidas | espera | amigos | cais | viagem | passe | mudarPasse | classifica
 let modo = null;              // so | treino | rede
 let viagem = null, jogo = null, fasePassada = '', pausa = false;
 let relogio = 0;              // tempo a solo: pára com a pausa e com o ecrã apagado
-let nome = guardar.ler('nome', ''), nv = 0, paragens = 3, recentes = [], avisoInicio = '', conta = 0, aEnviar = 0, enviado = -1;
+let nome = guardar.ler('nome', ''), nv = 0, paragens = 3, recentes = [], avisoInicio = '', conta = 0;
 let escolha = guardar.ler('escolha', {}), quantas = 6, painel = { chave: '', l: [] }, avisoComboio = '';
 if (!LINHAS[escolha.linha] || !estacoes(escolha.linha).includes(escolha.est)) escolha = {};
 let recordes = guardar.ler('recordes', {});
@@ -28,6 +29,10 @@ function chave() {
   if (!rede.chave) { rede.chave = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join(''); try { sessionStorage.setItem('passageiro.chave', rede.chave); } catch { /* sem armazenamento */ } }
   return rede.chave;
 }
+// Código do passe: identifica o jogador sem email nem palavra-passe. Quem o tiver continua com o mesmo progresso.
+const ALFABETO = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', codigoPasseOk = (c) => /^[A-HJ-NP-Z2-9]{16}$/.test(c);
+let conta_ = guardar.ler('conta', '');
+function meuCodigo() { if (!codigoPasseOk(conta_)) { conta_ = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => ALFABETO[b % 32]).join(''); guardar.por('conta', conta_); } return conta_; }
 async function enviar(acao, dados = {}) {
   const r = await fetch('/api/' + acao, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chave: chave(), ...dados }), keepalive: acao === 'sair' });
   const d = await r.json().catch(() => ({}));
@@ -38,27 +43,44 @@ async function enviar(acao, dados = {}) {
 // Se a página recarregar a meio, volta sozinha ao comboio.
 function aBordo(v) { try { if (v === undefined) return sessionStorage.getItem('passageiro.abordo'); if (v) sessionStorage.setItem('passageiro.abordo', JSON.stringify(rede.pedido)); else sessionStorage.removeItem('passageiro.abordo'); } catch { /* sem armazenamento */ } }
 async function ligar() {
-  const d = await enviar('entrar', { nome, ...rede.pedido }); if (d.codigo) rede.pedido = { codigo: d.codigo }; aBordo(true);
+  const d = await enviar('entrar', { nome, conta: meuCodigo(), linha: escolha.linha, ...rede.pedido }); rede.jogadas = d.jogadas; if (d.codigo) rede.pedido = { codigo: d.codigo }; aBordo(true);
   rede.canal?.close();
   const c = rede.canal = new EventSource('/api/canal?chave=' + chave());
-  c.onmessage = (e) => { if (rede.canal !== c) return; const d = JSON.parse(e.data); if (d.pontos) receberPontos(d.pontos); else receber(d); };
+  c.onmessage = (e) => { if (rede.canal !== c) return; const d = JSON.parse(e.data); if (d.pontos) receberPontos(d.pontos); else if (d.premio) receberPremio(d.premio); else receber(d); };
   c.onerror = () => { if (rede.canal !== c) return; rede.ligado = false; if (c.readyState === 2) setTimeout(() => { if (rede.canal === c) ligar().catch((e) => { if (e instanceof TypeError) return c.onerror(); desligar(); sairViagem(); modo = null; ecra = 'inicio'; avisoInicio = e.message; }); }, 1500); };
 }
 // Só os pontos que mudaram, para gastar poucos dados móveis.
 function receberPontos(l) { const js = rede.estado?.jogadores || []; for (const [id, neste, total] of l) { const j = js.find((x) => x.id === id); if (j) Object.assign(j, { neste, total }); } }
+// Prémios de cada troço. Somam-se para o ecrã final da viagem.
+let premios = { pontos: 0, medalhas: [] };
+try { premios = JSON.parse(sessionStorage.getItem('passageiro.premios')) || premios; } catch { /* sem armazenamento */ }
+function guardarPremios(p) { premios = p; try { sessionStorage.setItem('passageiro.premios', JSON.stringify(p)); } catch { /* sem armazenamento */ } }
+function receberPremio(p) {
+  if (!p) return; premios.pontos += p.pontos; premios.medalhas.push(...p.medalhas);
+  const l = p.medalhas.map((k) => 'Medalha: ' + MEDALHAS[k][0]); if (p.nivel !== undefined) { premios.nivel = p.nivel; l.unshift('Subiste a ' + NIVEIS[p.nivel][0]); } guardarPremios(premios);
+  l.slice(0, 2).forEach((t, i) => setTimeout(() => { efeito('passagem premio', '', 2400, t); som.subir(); }, i * 2500));
+}
+// Envia só os toques. O servidor refaz a partida e responde até onde já a tem; o que faltar segue outra vez.
+const envio = { n: 0, ate: -1, pontos: -1, voo: false, vez: 0 };
+async function mandarJogadas() {
+  const g = jogo; if (!g || envio.voo || (envio.n >= g.registo.length && envio.pontos === g.state.ganho && (g.n < g.total || envio.ate >= g.total))) return;
+  const l = g.registo.slice(envio.n, envio.n + 3000), tudo = envio.n + l.length === g.registo.length, ate = tudo ? g.n : l.at(-3), pontos = g.state.ganho; envio.voo = true; let espera = 700;
+  try { const r = await enviar('jogadas', { seg: g.seg, de: envio.n, ate, l }); if (jogo === g) { envio.n = r.n; envio.ate = r.ate; if (tudo && r.n === g.registo.length && r.ate >= ate) envio.pontos = pontos; } } catch { espera = 1500; }
+  envio.voo = false; envio.vez = performance.now() + espera;
+}
 // Quem espera no cais só ouve. Um pedido de vez em quando evita que o servidor adormeça.
 setInterval(() => { if (rede.canal) fetch('/saude').catch(() => {}); }, 240000);
 function receber(e) {
   rede.ligado = true; rede.estado = e; rede.desvio = e.agora - Date.now();
   const v = e.viagem;
   if (!v) { if (modo === 'rede') { viagem = null; jogo = null; modo = null; ecra = 'cais'; } else if (ecra === 'inicio') ecra = 'cais'; return; }
-  if (v.marcada && v.fase !== 'fim' && (v.fase === 'espera' || v.seg < e.entra)) { sairViagem(); modo = null; ecra = 'espera'; return; }   // ainda no cais
+  if (v.marcada && v.fase !== 'fim' && (v.fase === 'espera' || v.seg < e.entra)) { sairViagem(); guardarPremios({ pontos: 0, medalhas: [] }); modo = null; ecra = 'espera'; return; }   // ainda no cais
   if (v.fase === 'fim' && rede.vista === v.semente) return;       // já saí do ecrã final desta viagem
   if (v.fase === 'fim' && modo !== 'rede') return;
   modo = 'rede'; ecra = 'viagem';
   viagem = { ...v, troco: v.trocos[v.seg], fim: v.fim ?? Infinity };
 }
-function desligar() { aBordo(false); rede.canal?.close(); rede.canal = null; rede.estado = null; rede.ligado = false; enviar('sair').catch(() => {}); }
+function desligar() { aBordo(false); rede.canal?.close(); rede.canal = null; rede.estado = null; rede.ligado = false; return enviar('sair').catch(() => ({})); }
 
 // ---------- Viagem ----------
 const agora = () => (modo === 'rede' ? Date.now() + rede.desvio : relogio);
@@ -80,10 +102,13 @@ const ordenar = (l, c) => { const o = [...l].sort((a, b) => b[c] - a[c] || (b.eu
 function mudouFase() {
   const v = viagem; pausa = false; posto = 0;
   if (v.fase === 'contagem' || v.fase === 'paragem') portas();
-  if (v.fase === 'contagem') { jogo = null; som.partida(); }
-  if (v.fase === 'jogo') { jogo = new Jogo({ ...v.troco, semente: v.semente + v.seg * 97 + 1, aoEvento: evento }); jogo.seg = v.seg; enviado = -1; if (modo === 'rede') jogo.state.ganho = rede.estado.jogadores.find((x) => x.id === rede.estado.eu)?.neste || 0; }
+  if (v.fase === 'contagem') { jogo = null; if (v.seg === 0) guardarPremios({ pontos: 0, medalhas: [] }); som.partida(); }
+  if (v.fase === 'jogo') {
+    jogo = new Jogo({ ...v.troco, semente: v.grao ?? v.semente + v.seg * 97 + 1, aoEvento: evento }); jogo.seg = v.seg; Object.assign(envio, { n: 0, ate: -1, pontos: -1, vez: 0 });
+    const g = modo === 'rede' && rede.jogadas; if (g && g.seg === v.seg) { calado = true; jogo.repetir(g.l); jogo.ate(g.ate); calado = false; envio.n = jogo.registo.length; } rede.jogadas = null;   // recarregou a página: continua onde estava
+  }
   if (v.fase === 'paragem') {
-    if (jogo && jogo.seg === v.seg) { if (modo === 'rede') mandarPontos(); else v.marcar('eu', v.seg, jogo.state.ganho); }
+    if (jogo && jogo.seg === v.seg) { calado = true; jogo.ate(jogo.total); calado = false; if (modo === 'rede') mandarJogadas(); else v.marcar('eu', v.seg, jogo.state.ganho); }
     som.paragem(); mostrado = 0;
     if (modo === 'treino' && jogo) { const k = v.troco.jogo + v.troco.nv; if (jogo.state.ganho > (recordes[k] || 0)) { recordes = { ...recordes, [k]: jogo.state.ganho }; guardar.por('recordes', recordes); } v.fase = 'fim'; }
   }
@@ -93,7 +118,6 @@ function mudouFase() {
     if (eu.lugar === 1 && eu.total) { som.vitoria(); confetes(195, 200, 60); }
   }
 }
-function mandarPontos() { if (enviado === jogo.state.ganho) return; enviado = jogo.state.ganho; aEnviar = performance.now() + 500; enviar('pontos', { seg: jogo.seg, pontos: enviado }).catch(() => { enviado = -1; }); }
 
 // ---------- Efeitos ----------
 const calmo = matchMedia('(prefers-reduced-motion: reduce)');
@@ -145,7 +169,23 @@ function vistaComboios(e) {
     return Object.assign(e, { doisSentidos: ha[0] && ha[1], sent0: 'Para ' + a, sent1: 'Para ' + b, s0: s ? '' : 'ativo', s1: s ? 'ativo' : '', haMais: lista.length > quantas, semComboios: !lista.length, lista: lista.slice(0, quantas).map((p) => ({ hora: horaDe(p.parte), destino: p.destino, sub: p.paragens + (p.paragens === 1 ? ' paragem, ' : ' paragens, ') + Math.round((p.fim - p.parte) / 60000) + ' min', quando: quando(p, t), cl: p.andar ? 'andar' : '', tocar: () => { escolha = { ...escolha, sentido: s }; guardar.por('escolha', escolha); apanhar(p.id); } })) });
   }
   const r = rede.estado, v = r.viagem, t = Date.now() + rede.desvio, prox = v.trocos[r.entra], eu = r.jogadores.find((j) => j.id === r.eu), cor = Object.values(LINHAS)[0].cor;
-  return Object.assign(e, { cor: l?.cor || cor, estNome: eu.est, destino: r.info.destino, partida: horaDe(r.partida), falta: hms(prox.ini - t), faltaTxt: t < r.partida ? 'O comboio parte daqui a' : 'O próximo jogo começa daqui a', primeiro: JOGOS[prox.jogo].nome, quantos: r.jogadores.length === 1 ? 'Para já, só tu nesta carruagem' : r.jogadores.length + ' passageiros na carruagem ' + r.carruagem, gente: r.jogadores.slice(0, 8).map((j, i) => ({ nome: j.nome, letra: j.nome[0].toUpperCase(), cor: CORES[i % 6], cl: j.id === r.eu ? 'eu' : '', sub: j.id === r.eu ? 'Tu' : v.fase !== 'espera' && j.entra <= v.seg ? 'A bordo' : 'Entra em ' + j.est })) });
+  return Object.assign(e, { cor: l?.cor || cor, estNome: eu.est, destino: r.info.destino, partida: horaDe(r.partida), falta: hms(prox.ini - t), faltaTxt: t < r.partida ? 'O comboio parte daqui a' : 'O próximo jogo começa daqui a', primeiro: JOGOS[prox.jogo].nome, quantos: r.jogadores.length === 1 ? 'Para já, só tu nesta carruagem' : r.jogadores.length + ' passageiros na carruagem ' + r.carruagem, gente: r.jogadores.slice(0, 8).map((j, i) => ({ nome: j.nome, letra: j.nome[0].toUpperCase(), titulo: NIVEIS[j.nivel || 0][0], cor: CORES[i % 6], cl: j.id === r.eu ? 'eu' : '', sub: j.id === r.eu ? 'Tu' : v.fase !== 'espera' && j.entra <= v.seg ? 'A bordo' : 'Entra em ' + j.est })) });
+}
+
+// ---------- Passe e classificações ----------
+let passe = {}, tabelaL = {}, linhaTabela = escolha.linha || 'cascais', verCodigo = false, codigoNovo = '', avisoPasse = '', aApagar = false;
+async function abrirPasse() { ecra = 'passe'; passe = { aviso: 'A abrir o passe…' }; try { passe = await enviar('passe', { conta: meuCodigo() }); } catch (e) { passe = { aviso: e instanceof TypeError ? SEM_SERVIDOR : e.message }; } }
+async function abrirTabela(l) { linhaTabela = l; ecra = 'classifica'; tabelaL = { aviso: 'A abrir a classificação…' }; let t; try { t = await enviar('classificacao', { linha: l, conta: meuCodigo() }); } catch (e) { t = { aviso: e instanceof TypeError ? SEM_SERVIDOR : e.message }; } if (linhaTabela === l) tabelaL = t; }
+const comPontos = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ' '), emGrupos = (c) => c.replace(/(.{4})(?=.)/g, '$1 ');
+function vistaPasse(e) {
+  if (ecra === 'mudarPasse') return Object.assign(e, { verCodigo, codigoMeu: verCodigo ? emGrupos(meuCodigo()) : '', avisoPasse, codigoTxt: verCodigo ? 'Copiar o código' : 'Mostrar o código', codigoNovo, apagarTxt: aApagar ? 'Apagar mesmo, não dá para voltar atrás' : 'Apagar o meu progresso' });
+  if (ecra === 'classifica') {
+    const t = tabelaL, f = (x) => ({ lugar: x.lugar, nome: x.nome, p: comPontos(x.p), cl: x.eu ? 'eu' : '' }), l = (t.lista || []).map(f), fora = t.eu && !t.lista.some((x) => x.eu);
+    return Object.assign(e, { linhasT: Object.entries(LINHAS).map(([k, x]) => ({ nome: x.nome, cl: k === linhaTabela ? 'ativo' : '', tocar: () => abrirTabela(k) })), cor: LINHAS[linhaTabela].cor, avisoTabela: t.aviso || (t.lista && !l.length ? 'Ainda ninguém pontuou esta semana. Apanha um comboio e fica em primeiro.' : ''), top: l, fora, eu: fora ? f(t.eu) : null, passada: t.passada?.length ? 'Semana passada: ' + t.passada.map((x) => x.lugar + '. ' + x.nome).join('   ') : '', notaT: t.lista ? 'Recomeça na segunda-feira. Contam os comboios desta linha.' : '', semGuardar: t.guarda === false });
+  }
+  if (passe.x === undefined) return Object.assign(e, { avisoPasse: passe.aviso });
+  const n = nivelDe(passe.x), de = NIVEIS[n][1], a = NIVEIS[n + 1]?.[1];
+  return Object.assign(e, { temPasse: true, nomePasse: nome || 'Passageiro', nivelNome: NIVEIS[n][0], nivelN: n + 1, encher: a ? ((passe.x - de) / (a - de) * 100).toFixed(1) + '%' : '100%', faltaNivel: a ? 'Faltam ' + comPontos(a - passe.x) + ' pontos para ' + NIVEIS[n + 1][0] : 'Chegaste ao nível mais alto', numeros: [[comPontos(passe.x), 'pontos'], [passe.t, passe.t === 1 ? 'troço' : 'troços'], [passe.v, passe.v === 1 ? 'vitória' : 'vitórias'], [passe.d, passe.d === 1 ? 'dia' : 'dias']].map(([v, t]) => ({ v, t })), quantasM: passe.md.length + ' de ' + Object.keys(MEDALHAS).length, medalhas: Object.entries(MEDALHAS).map(([k, m]) => ({ nome: m[0], como: m[1], d: m[2], cl: passe.md.includes(k) ? 'ganha' : '' })), semGuardar: passe.guarda === false });
 }
 
 // ---------- O que cada ecrã mostra ----------
@@ -154,6 +194,18 @@ const acoes = {
   mudarMusica() { som.comMusica = !som.comMusica; guardar.por('musica', som.comMusica); },
   mudarNome(e) { nome = e.target.value.trim(); guardar.por('nome', nome); },
   jogarSo() { avisoInicio = ''; comecarSo(); },
+  verPasse() { return abrirPasse(); }, verTabela() { return abrirTabela(linhaTabela); },
+  abrirMudar() { verCodigo = aApagar = false; codigoNovo = avisoPasse = ''; ecra = 'mudarPasse'; },
+  async copiarCodigo() { if (!verCodigo) { verCodigo = true; return; } try { await navigator.clipboard.writeText(emGrupos(meuCodigo())); avisoPasse = 'Código copiado. Guarda-o num sítio só teu.'; } catch { avisoPasse = 'Não consegui copiar. Escreve o código num papel.'; } },
+  escreverPasse(e) { codigoNovo = e.target.value = emGrupos(e.target.value.toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g, '').slice(0, 16)); },
+  async usarPasse() {
+    const c = codigoNovo.replaceAll(' ', ''); if (!codigoPasseOk(c)) { avisoPasse = 'O código tem 16 letras e números.'; return; }
+    try { const p = await enviar('passe', { conta: c }); if (!p.t) { avisoPasse = 'Não há progresso guardado com esse código.'; return; } conta_ = c; guardar.por('conta', c); passe = p; ecra = 'passe'; } catch (e) { avisoPasse = e instanceof TypeError ? SEM_SERVIDOR : e.message; }
+  },
+  async apagarPasse() {
+    if (!aApagar) { aApagar = true; return; }
+    try { await enviar('apagar', { conta: meuCodigo() }); conta_ = ''; meuCodigo(); verCodigo = aApagar = false; avisoPasse = 'O teu progresso foi apagado.'; } catch (e) { avisoPasse = e instanceof TypeError ? SEM_SERVIDOR : e.message; }
+  },
   abrirTreino() { avisoInicio = ''; ecra = 'treino'; },
   abrirAmigos() { avisoInicio = avisoAmigos = ''; ecra = 'amigos'; },
   criarSala() { return entrarSala({}); },
@@ -168,7 +220,7 @@ const acoes = {
   sentido0() { escolha = { ...escolha, sentido: 0 }; quantas = 6; }, sentido1() { escolha = { ...escolha, sentido: 1 }; quantas = 6; },
   sairCais() { desligar(); ecra = 'partidas'; },
   // Sair do comboio numa paragem: fica com a classificação desse momento.
-  desembarcar() { const estado = rede.estado, v = { ...viagem, fase: 'fim', fim: Infinity, saida: true }; desligar(); rede.estado = estado; viagem = v; },
+  async desembarcar() { const estado = rede.estado, v = { ...viagem, fase: 'fim', fim: Infinity, saida: true }; await mandarJogadas(); desligar().then((d) => receberPremio(d.premio)); rede.estado = estado; viagem = v; },
   nivel1() { nv = 0; }, nivel2() { nv = 1; }, curta() { paragens = 3; }, longa() { paragens = 7; },
   async partir() { try { await enviar('partir', { paragens }); } catch { rede.ligado = false; } },
   saltar() { pausa = false; viagem.saltar(relogio); },
@@ -181,10 +233,11 @@ function vista() {
   if (ecra === 'inicio') return Object.assign(e, { recorde: recordes.viagem, nomeInicial: nome, avisoInicio });
   if (ecra === 'treino') return Object.assign(e, { nvCl1: nv ? '' : 'ativo', nvCl2: nv ? 'ativo' : '', cartas: Object.entries(JOGOS).map(([k, q]) => ({ nome: q.nome, cor: q.cor, icone: ICONES[k], sub: recordes[k + nv] ? 'Recorde ' + recordes[k + nv] : q.treina, tocar: () => treinar(k) })) });
   if (['linha', 'estacao', 'partidas', 'espera'].includes(ecra)) return vistaComboios(e);
+  if (['passe', 'mudarPasse', 'classifica'].includes(ecra)) return vistaPasse(e);
   if (ecra === 'amigos') return Object.assign(e, { codigoInicial: codigo, nomeInicial: nome, avisoAmigos });
   if (ecra === 'cais') {
     const r = rede.estado, l = r?.jogadores || [];
-    return Object.assign(e, { codigo: r?.codigo || '', endereco: r?.codigo ? convite().replace(/^https?:\/\//, '').replace(/\/\?.*/, '') : '', partilharTxt: performance.now() < copiado ? 'Convite copiado' : 'Convidar amigos', quantos: l.length, gente: l.map((j, i) => ({ nome: j.nome, letra: j.nome[0].toUpperCase(), cor: CORES[i % 6], cl: j.id === r.eu ? 'eu' : '', sub: j.id === r.eu ? 'Tu' : j.ligado ? 'Pronto' : 'Sem ligação' })), curtaCl: paragens === 3 ? 'ativo' : '', longaCl: paragens === 7 ? 'ativo' : '', avisoCais: l.length < 2 ? 'Podes partir já, ou esperar por mais alguém.' : 'Quem carregar em Partir começa para todos.' });
+    return Object.assign(e, { codigo: r?.codigo || '', endereco: r?.codigo ? convite().replace(/^https?:\/\//, '').replace(/\/\?.*/, '') : '', partilharTxt: performance.now() < copiado ? 'Convite copiado' : 'Convidar amigos', quantos: l.length, gente: l.map((j, i) => ({ nome: j.nome, letra: j.nome[0].toUpperCase(), titulo: NIVEIS[j.nivel || 0][0], cor: CORES[i % 6], cl: j.id === r.eu ? 'eu' : '', sub: j.id === r.eu ? 'Tu' : j.ligado ? 'Pronto' : 'Sem ligação' })), curtaCl: paragens === 3 ? 'ativo' : '', longaCl: paragens === 7 ? 'ativo' : '', avisoCais: l.length < 2 ? 'Podes partir já, ou esperar por mais alguém.' : 'Quem carregar em Partir começa para todos.' });
   }
   const v = viagem, t = v.troco, q = JOGOS[t.jogo], ult = v.seg + 1 === v.trocos.length, so = modo !== 'rede';
   Object.assign(e, { viagem: false, [v.fase]: true, pausa, cor: q.cor, nome: q.nome, icone: ICONES[t.jogo], como: q.como, de: t.de, para: t.para, temTroco: modo !== 'treino', nivel: 'Nível ' + (t.nv + 1), minutos: Math.round(t.min), podeSair: v.marcada && !ult && !t.meio, segTxt: modo === 'treino' ? 'Treino' : 'Troço ' + (v.seg + 1) + ' de ' + v.trocos.length, podeSaltar: so, conta: Math.max(1, Math.ceil((v.fim - agora()) / 1000)), pausaTitulo: so ? 'Em pausa' : 'O jogo continua', pausaTxt: so ? 'O comboio espera por ti.' : 'Os outros não param. Se saíres, perdes os pontos desta viagem.' });
@@ -198,7 +251,7 @@ function vista() {
   }
   if (v.fase === 'fim') {
     const l = ordenar(jogadores(), 'total').map((x) => ({ ...x, total: num(x.total) })), eu = l.find((x) => x.eu), tr = modo === 'treino';
-    Object.assign(e, { fimSub: tr ? q.nome + ', nível ' + (t.nv + 1) : (v.saida ? 'Saíste em ' : 'Fim da viagem em ') + t.para, fimTitulo: tr ? eu.total + ' pontos' : l.length < 2 ? eu.total + ' pontos' : !l.some((x) => +x.total) ? 'Ninguém pontuou' : eu.lugar === 1 ? (l.filter((x) => x.lugar === 1).length > 1 ? 'Empate no topo' : 'Ganhaste a viagem') : 'Ficaste em ' + eu.lugar + '.º', podio: l.length > 1 ? l.slice(0, 3).map((x, i) => ({ ...x, cl: 'p' + (i + 1) + (x.eu ? ' eu' : '') })) : null, restantes: l.length > 1 ? l.slice(3).map((x) => ({ ...x, cl: x.eu ? 'eu' : '' })) : [], fimNota: tr ? 'O teu recorde: ' + (recordes[t.jogo + t.nv] || 0) : modo === 'so' ? 'Adversários simulados.' : v.saida && l.length > 1 ? 'Os outros seguem viagem.' : '', outraTxt: v.marcada ? 'Outro comboio' : tr ? 'Jogar outra vez' : so ? 'Outra viagem' : 'Voltar ao cais', sairTxt: tr ? 'Outros jogos' : 'Sair' });
+    Object.assign(e, { premioTxt: modo === 'rede' && premios.pontos ? '+' + comPontos(premios.pontos) + ' pontos no passe' + (premios.nivel !== undefined ? '. Subiste a ' + NIVEIS[premios.nivel][0] : '') : '', ganhas: modo === 'rede' ? premios.medalhas.map((k) => ({ nome: MEDALHAS[k][0], d: MEDALHAS[k][2] })) : [], fimSub: tr ? q.nome + ', nível ' + (t.nv + 1) : (v.saida ? 'Saíste em ' : 'Fim da viagem em ') + t.para, fimTitulo: tr ? eu.total + ' pontos' : l.length < 2 ? eu.total + ' pontos' : !l.some((x) => +x.total) ? 'Ninguém pontuou' : eu.lugar === 1 ? (l.filter((x) => x.lugar === 1).length > 1 ? 'Empate no topo' : 'Ganhaste a viagem') : 'Ficaste em ' + eu.lugar + '.º', podio: l.length > 1 ? l.slice(0, 3).map((x, i) => ({ ...x, cl: 'p' + (i + 1) + (x.eu ? ' eu' : '') })) : null, restantes: l.length > 1 ? l.slice(3).map((x) => ({ ...x, cl: x.eu ? 'eu' : '' })) : [], fimNota: tr ? 'O teu recorde: ' + (recordes[t.jogo + t.nv] || 0) : modo === 'so' ? 'Adversários simulados.' : v.saida && l.length > 1 ? 'Os outros seguem viagem.' : '', outraTxt: v.marcada ? 'Outro comboio' : tr ? 'Jogar outra vez' : so ? 'Outra viagem' : 'Voltar ao cais', sairTxt: tr ? 'Outros jogos' : 'Sair' });
   }
   return e;
 }
@@ -215,14 +268,15 @@ function ciclo(ms) {
     if (f !== fasePassada) { mudouFase(); fasePassada = viagem.semente + '/' + viagem.seg + '/' + viagem.fase; }
     if (viagem.fase === 'contagem') { const c = Math.ceil((viagem.fim - agora()) / 1000); if (c !== conta && c <= 3 && c > 0) som.conta(); conta = c; }
     if (viagem.fase === 'jogo' && jogo && !(so && pausa)) {
-      const alvo = Math.min(jogo.dur, (agora() - viagem.inicio) / 1000);
-      calado = alvo - jogo.state.t > 0.5;                          // a apanhar o tempo perdido, sem sons
-      while (alvo - jogo.state.t > 0.0005) jogo.avancar(Math.min(0.05, alvo - jogo.state.t));
+      const alvo = Math.floor((agora() - viagem.inicio) / 1000 * TIQUES);
+      calado = alvo - jogo.n > TIQUES / 2;                          // a apanhar o tempo perdido, sem sons
+      jogo.ate(alvo);
       calado = false; verPosto(ms);
       const rs = Math.ceil(jogo.dur - jogo.state.t); if (rs !== conta && rs <= 5 && rs > 0) som.conta(); conta = rs;
       if (modo === 'so') andarBots(jogo.state.t / jogo.dur);
-      if (so) viagem.marcar('eu', viagem.seg, jogo.state.ganho); else if (ms > aEnviar) mandarPontos();
+      if (so) viagem.marcar('eu', viagem.seg, jogo.state.ganho);
     }
+    if (!so && jogo && ms > envio.vez && ['jogo', 'paragem'].includes(viagem.fase)) mandarJogadas();
   }
   som.musica(!viagem ? 1 : viagem.fase !== 'jogo' ? 1 : viagem.troco.jogo === 'ritmo' || (so && pausa) ? 0 : jogo && jogo.dur - jogo.state.t < 30 ? 3 : 2);
   document.body.classList.toggle('a-jogar', !!viagem && viagem.fase === 'jogo');
@@ -242,9 +296,9 @@ document.addEventListener('visibilitychange', () => som.dormir(document.hidden))
 addEventListener('contextmenu', (e) => { if (e.target.localName !== 'input') e.preventDefault(); });
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && viagem?.fase === 'jogo') pausa = !pausa;
-  if (!e.repeat && !pausa && viagem?.fase === 'jogo' && viagem.troco.jogo === 'via' && ['ArrowLeft', 'ArrowRight'].includes(e.key)) { e.preventDefault(); jogo.mudarVia(jogo.state.y.f + (e.key === 'ArrowLeft' ? -1 : 1), false); }
+  if (!e.repeat && !pausa && viagem?.fase === 'jogo' && viagem.troco.jogo === 'via' && ['ArrowLeft', 'ArrowRight'].includes(e.key)) { e.preventDefault(); jogo.fazer(0, Math.max(0, Math.min(2, jogo.state.y.f + (e.key === 'ArrowLeft' ? -1 : 1)))); }
   const f = ['ArrowLeft', 'ArrowDown', 'ArrowRight'].indexOf(e.key);
-  if (f >= 0 && !e.repeat && !pausa && viagem?.fase === 'jogo' && viagem.troco.jogo === 'ritmo') { e.preventDefault(); jogo.bater(f, false); }
+  if (f >= 0 && !e.repeat && !pausa && viagem?.fase === 'jogo' && viagem.troco.jogo === 'ritmo') { e.preventDefault(); jogo.fazer(0, f); }
 });
 requestAnimationFrame(ciclo);
 { let p = null; try { p = JSON.parse(aBordo()); } catch { /* nada guardado */ }

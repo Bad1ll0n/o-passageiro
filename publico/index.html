@@ -34,6 +34,7 @@
   <button class="bt amarelo grande" ao-tocar="abrirComboios">Apanhar o comboio</button>
   <button class="bt azul" ao-tocar="abrirAmigos">Jogar com amigos</button>
   <div class="dois"><button class="bt escuro" ao-tocar="jogarSo">Viajar sozinho</button><button class="bt escuro" ao-tocar="abrirTreino">Treinar</button></div>
+  <div class="dois"><button class="bt escuro" ao-tocar="verPasse">O meu passe</button><button class="bt escuro" ao-tocar="verTabela">Classificações</button></div>
   <p class="nota aviso" role="status">{{ avisoInicio }}</p>
 </section>
 </x-se>
@@ -43,6 +44,46 @@
   <header class="barra"><button class="redondo" ao-tocar="voltar" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>Treinar</h2></header>
   <div class="separador"><button class="{{ nvCl1 }}" ao-tocar="nivel1">Nível 1</button><button class="{{ nvCl2 }}" ao-tocar="nivel2">Nível 2</button></div>
   <div class="cartas"><x-cada lista="cartas" como="q"><button class="carta" style="--c:{{ q.cor }}" ao-tocar="q.tocar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ q.icone }}"/></svg><b>{{ q.nome }}</b><small>{{ q.sub }}</small></button></x-cada></div>
+</section>
+</x-se>
+
+<x-se quando="passe">
+<section class="ecra comboios passe">
+  <header class="barra"><button class="redondo" ao-tocar="irInicio" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>O meu passe</h2></header>
+  <x-se quando="temPasse">
+  <div class="cartao-passe"><div><small>{{ nomePasse }}</small><strong>{{ nivelNome }}</strong></div><i>{{ nivelN }}</i><div class="barra-nivel"><span style="width:{{ encher }}"></span></div><p>{{ faltaNivel }}</p></div>
+  <div class="numeros"><x-cada lista="numeros" como="n"><div><b>{{ n.v }}</b><small>{{ n.t }}</small></div></x-cada></div>
+  <h3 class="titulo-m">Medalhas <span>{{ quantasM }}</span></h3>
+  <div class="medalhas"><x-cada lista="medalhas" como="m"><div class="{{ m.cl }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ m.d }}"/></svg><b>{{ m.nome }}</b><small>{{ m.como }}</small></div></x-cada></div>
+  <x-se quando="semGuardar"><p class="nota">Por agora o progresso perde-se quando o servidor reinicia.</p></x-se>
+  <button class="bt escuro" ao-tocar="abrirMudar">Mudar de telemóvel</button>
+  </x-se>
+  <x-se quando="avisoPasse"><p class="nota" role="status">{{ avisoPasse }}</p></x-se>
+</section>
+</x-se>
+
+<x-se quando="mudarPasse">
+<section class="ecra comboios">
+  <header class="barra"><button class="redondo" ao-tocar="verPasse" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>O teu código</h2></header>
+  <div class="caixa-sala"><h3>Levar o passe contigo</h3><p>Escreve este código no telemóvel novo. Quem o tiver joga com o teu passe, por isso não o mostres.</p><x-se quando="verCodigo"><strong class="codigo-passe">{{ codigoMeu }}</strong></x-se><button class="bt azul" ao-tocar="copiarCodigo">{{ codigoTxt }}</button></div>
+  <div class="caixa-sala"><h3>Já tens um passe?</h3><input class="codigo longo" type="text" maxlength="19" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Código do passe" placeholder="ABCD EFGH JKLM NPQR" value="{{ codigoNovo }}" ao-escrever="escreverPasse"><button class="bt amarelo" ao-tocar="usarPasse">Usar este passe</button></div>
+  <p class="nota" role="status">{{ avisoPasse }}</p>
+  <div class="mola"></div>
+  <button class="bt escuro" ao-tocar="apagarPasse">{{ apagarTxt }}</button>
+</section>
+</x-se>
+
+<x-se quando="classifica">
+<section class="ecra comboios classifica" style="--c:{{ cor }}">
+  <header class="barra"><button class="redondo" ao-tocar="irInicio" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>Esta semana</h2></header>
+  <div class="separador tres-l"><x-cada lista="linhasT" como="l"><button class="{{ l.cl }}" ao-tocar="l.tocar">{{ l.nome }}</button></x-cada></div>
+  <x-se quando="passada"><p class="passada">{{ passada }}</p></x-se>
+  <div class="tabela semanal"><x-cada lista="top" como="x"><div class="{{ x.cl }}"><strong>{{ x.lugar }}</strong><b>{{ x.nome }}</b><strong>{{ x.p }}</strong></div></x-cada></div>
+  <x-se quando="fora"><div class="tabela semanal"><div class="eu"><strong>{{ eu.lugar }}</strong><b>{{ eu.nome }}</b><strong>{{ eu.p }}</strong></div></div></x-se>
+  <x-se quando="avisoTabela"><p class="nota" role="status">{{ avisoTabela }}</p></x-se>
+  <div class="mola"></div>
+  <x-se quando="semGuardar"><p class="nota">Por agora a classificação perde-se quando o servidor reinicia.</p></x-se>
+  <p class="nota">{{ notaT }}</p>
 </section>
 </x-se>
 
@@ -77,7 +118,7 @@
   <div class="placa-estacao"><small>{{ partida }} para {{ destino }}</small><strong>{{ estNome }}</strong></div>
   <div class="falta"><small>{{ faltaTxt }}</small><strong role="timer">{{ falta }}</strong><span>Primeiro jogo: <b>{{ primeiro }}</b></span></div>
   <h3>{{ quantos }}</h3>
-  <div class="gente-lista"><x-cada lista="gente" como="g"><div class="pessoa {{ g.cl }}"><i style="background:{{ g.cor }}">{{ g.letra }}</i><b>{{ g.nome }}</b><span>{{ g.sub }}</span></div></x-cada></div>
+  <div class="gente-lista"><x-cada lista="gente" como="g"><div class="pessoa {{ g.cl }}"><i style="background:{{ g.cor }}">{{ g.letra }}</i><b>{{ g.nome }}<small>{{ g.titulo }}</small></b><span>{{ g.sub }}</span></div></x-cada></div>
   <div class="mola"></div><p class="nota">O jogo começa sozinho à hora de partida.</p>
 </section>
 </x-se>
@@ -97,7 +138,7 @@
   <header class="barra"><button class="redondo" ao-tocar="voltar" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>No cais</h2></header>
   <div class="placa sala"><small>Código da sala, em {{ endereco }}</small><strong>{{ codigo }}</strong><button ao-tocar="partilhar">{{ partilharTxt }}</button></div>
   <h3>A bordo: {{ quantos }}</h3>
-  <div class="gente-lista"><x-cada lista="gente" como="g"><div class="pessoa {{ g.cl }}"><i style="background:{{ g.cor }}">{{ g.letra }}</i><b>{{ g.nome }}</b><span>{{ g.sub }}</span></div></x-cada></div>
+  <div class="gente-lista"><x-cada lista="gente" como="g"><div class="pessoa {{ g.cl }}"><i style="background:{{ g.cor }}">{{ g.letra }}</i><b>{{ g.nome }}<small>{{ g.titulo }}</small></b><span>{{ g.sub }}</span></div></x-cada></div>
   <div class="separador"><button class="{{ curtaCl }}" ao-tocar="curta">3 paragens, 8 min</button><button class="{{ longaCl }}" ao-tocar="longa">7 paragens, 19 min</button></div>
   <button class="bt amarelo grande" ao-tocar="partir">Partir</button>
   <p class="nota" role="status">{{ avisoCais }}</p>
@@ -297,6 +338,8 @@
   <h2 class="logo menor">{{ fimTitulo }}</h2>
   <x-se quando="podio"><div class="podio"><x-cada lista="podio" como="p"><div class="{{ p.cl }}"><b>{{ p.nome }}</b><span>{{ p.total }}</span><i>{{ p.lugar }}</i></div></x-cada></div></x-se>
   <div class="tabela"><x-cada lista="restantes" como="l"><div class="{{ l.cl }}"><strong>{{ l.lugar }}</strong><b>{{ l.nome }}</b><span></span><strong>{{ l.total }}</strong></div></x-cada></div>
+  <x-se quando="premioTxt"><p class="premio-fim">{{ premioTxt }}</p></x-se>
+  <div class="ganhas"><x-cada lista="ganhas" como="m"><div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ m.d }}"/></svg><b>{{ m.nome }}</b></div></x-cada></div>
   <p class="nota">{{ fimNota }}</p>
   <div class="mola"></div>
   <button class="bt amarelo grande" ao-tocar="outraVez">{{ outraTxt }}</button>

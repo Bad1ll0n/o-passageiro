@@ -25,6 +25,22 @@ O plano grátis adormece após 15 minutos sem pedidos e demora cerca de 1 minuto
 
 Noutro alojamento com Node.js: `node servidor.js` com `ONLINE=1` e `PORT` definidos, atrás de HTTPS.
 
+## Pontos, passe e classificações
+
+- **Anti-batota:** o telemóvel envia só os toques. O servidor refaz a partida e calcula os pontos. A semente de cada jogo só é revelada quando ele começa. Um programa que jogue sozinho, toque a toque, ainda pode passar.
+- **Passe:** cada jogador tem um código de 16 letras e números, sem email nem palavra-passe. A base de dados guarda só a impressão digital do código, a alcunha, os pontos e as medalhas. Um passe parado há um ano é apagado, e o jogador pode apagá-lo em «Mudar de telemóvel».
+- **Classificações:** uma por linha, de segunda a domingo. Contam os comboios do horário. As salas de amigos contam para o passe, mas não para a linha. Viajar sozinho e treinar não contam.
+
+### Guardar o progresso na internet (Upstash)
+
+O Render grátis apaga os ficheiros quando reinicia, por isso o progresso precisa de uma base de dados. Neste computador fica em `dados/progresso.json`.
+
+1. Criar uma conta em https://upstash.com e uma base de dados Redis grátis numa região da Europa, de preferência Frankfurt.
+2. Copiar `UPSTASH_REDIS_REST_URL` e `UPSTASH_REDIS_REST_TOKEN`.
+3. No Render, em o-passageiro > Environment, acrescentar as duas variáveis com esses nomes. O token é secreto: não vai para o código.
+
+Sem estas variáveis o jogo funciona, mas avisa que o progresso se perde quando o servidor reinicia.
+
 ## Ficheiros
 
 - `servidor.js`: serve o jogo e mantém os jogadores em sincronia.
@@ -34,6 +50,7 @@ Noutro alojamento com Node.js: `node servidor.js` com `ONLINE=1` e `PORT` defini
 - `publico/jogos.js`: os 18 minijogos.
 - `publico/app.js`, `motor.js`, `index.html`, `estilo.css`, `cena.js`, `som.js`: ecrãs, visual e som.
 - `testes/`: confere o horário e joga todos os jogos automaticamente (`npm test`). `node testes/carga.js 600 20` simula 600 jogadores.
+- `progresso.js`, `dados.js`: passe, classificações e onde ficam guardados. `publico/premios.js`: níveis e medalhas.
 - `render.yaml`: instalação no Render.
 
 ## Limites desta versão
@@ -41,8 +58,8 @@ Noutro alojamento com Node.js: `node servidor.js` com `ONLINE=1` e `PORT` defini
 - Os tempos são os do horário, não a posição real do comboio. Atrasos, greves, supressões e comboios especiais não aparecem.
 - Quando a CP mudar os horários, é preciso atualizar `horarios-cp.js`.
 - Aberto neste computador, só joga junto quem estiver na mesma rede. Na internet, joga toda a gente.
-- Se o servidor reiniciar a meio, os telemóveis voltam a ligar, mas perdem-se os pontos dessa viagem e as salas de amigos.
+- Se o servidor reiniciar a meio, os telemóveis voltam a ligar, e o jogo em curso continua. Perdem-se os totais dos troços anteriores dessa viagem (o passe mantém-se) e as salas de amigos.
 - As alcunhas só têm um filtro simples de insultos.
 - No PDF de Sintra corrigi uma gralha: Queluz-Belas às 19:33, entre 19:10 e 19:15, passou a 19:13.
-- O servidor confia nos pontos que cada telemóvel envia. Serve para testar entre amigos, não para prémios.
+- Ninguém confirma se o jogador vai mesmo no comboio: também dá para jogar em casa.
 - As letras vêm do Google Fonts. Sem internet, o jogo usa letras do sistema.

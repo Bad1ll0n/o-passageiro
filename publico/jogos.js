@@ -55,7 +55,7 @@ const RAMOS = { J0: ['J1', 'J2'], J1: ['P0', 'J3'], J2: ['J4', 'P5'], J3: ['P1',
 const JS = ['J0', 'J1', 'J2', 'J3', 'J4'];
 const COR = { A: '#FFC22E', B: '#4FD8FF', C: '#FF6F7D', D: '#C5A6FF', E: '#7BE58B', F: '#F4F1FF' };
 const linha = (a, b) => 'M' + a[0] + ' ' + a[1] + 'L' + b[0] + ' ' + b[1];
-const comp = (a, b) => Math.hypot(N[a][0] - N[b][0], N[a][1] - N[b][1]);
+const comp = (a, b) => Math.round(Math.hypot(N[a][0] - N[b][0], N[a][1] - N[b][1]) * 1000) / 1000; // arredondado: igual em todos os navegadores
 const TRILHOS = linha(N.S, N.J0) + JS.map((q) => RAMOS[q].map((x) => linha(N[q], N[x])).join('')).join('');
 
 const PASSO = { ligacao: 2, maquinista: 2, lugares: 2, cacifo: 2, bagageira: 2, letras: 2, ritmo: 12, triagem: 4, energia: 2, lotacao: 3, transbordo: 3, via: 6 }; // certas seguidas para subir o multiplicador
@@ -68,21 +68,66 @@ const INICIAR = {
   triagem: (j) => ({ h: j.novaTriagem(0, j.nv) }), energia: (j) => ({ e: j.novaEnergia(0, j.nv) }), lotacao: (j) => ({ l: j.novaLotacao(0, j.nv, 0) }), perdidos: (j) => ({ o: j.novosPerdidos(0, j.nv) }), transbordo: (j) => ({ x: j.novoTransbordo(0, j.nv, 0) }), via: (j) => ({ y: j.novaVia(j.nv) })
 };
 
+// Tudo o que um jogador pode fazer, por jogo: [quantos valores são válidos, o que acontece].
+// O telemóvel envia só estes toques e o servidor refaz a partida, por isso os pontos não se inventam.
+const ACOES = {
+  fiscal: [[() => 2, (j, a) => j.decidir(!!a)]],
+  agulhas: [[() => 5, (j, a) => j.setState({ a: { ...j.state.a, sw: j.state.a.sw.map((v, k) => (k === a ? 1 - v : v)) } })]],
+  ligacao: [[(s) => s.r.pos.length, (j, a) => j.tocarNo(a)], [() => 1, (j) => j.setState({ r: { ...j.state.r, cam: [j.state.r.de] }, msg: '' })]],
+  maquinista: [[() => 2, (j, a) => j.alavanca(a ? 1 : -1)]],
+  avisos: [[(s) => (s.v.j < 0 ? 0 : s.v.pgs[s.v.j].op.length), (j, a) => j.responder(j.state.v.pgs[j.state.v.j].op[a])]],
+  lugares: [[(s) => s.g.pos.length, (j, a) => j.sentar(a)], [(s) => s.g.gente.length, (j, a) => j.pegar(a)]],
+  bilheteira: [[() => MOEDAS.length, (j, a) => j.dar(MOEDAS[a])]],
+  ritmo: [[() => 3, (j, a) => j.bater(a)]],
+  cacifo: [[(s) => s.c.max, (j, a) => j.digito(a + 1)]],
+  painel: [[(s) => s.p.ls.length, (j, a) => j.apontar(a)]],
+  bagageira: [[() => 49, (j, a) => j.pousar(a)], [() => 3, (j, a) => j.setState({ z: { ...j.state.z, sel: a } })]],
+  letras: [[(s) => s.w.x.length, (j, a) => j.letra(a)], [() => 1, (j) => j.setState({ w: { ...j.state.w, u: [] }, msg: '' })], [() => 1, (j) => j.saltarPalavra()]],
+  triagem: [[(s) => s.h.vias.length, (j, a) => j.tocarVia(a)], [() => 1, (j) => j.setState({ h: { ...j.state.h, vias: j.state.h.inicio, mao: -1 }, msg: '' })], [() => 1, (j) => j.errado('Parque novo.', { h: j.novaTriagem(j.state.h.n, j.nv) })]],
+  energia: [[(s) => s.e.base.length, (j, a) => j.girar(a)]],
+  lotacao: [[(s) => (s.l.i < s.l.ev.length ? 0 : s.l.op.length), (j, a) => j.contar(j.state.l.op[a])]],
+  perdidos: [[(s) => s.o.l.length, (j, a) => j.entregar(j.state.o.l[a])]],
+  transbordo: [[(s) => s.x.op.length, (j, a) => j.escolher(a)]],
+  via: [[() => 3, (j, a) => j.mudarVia(a)]]
+};
+export const TIQUES = 60, MAX_TOQUES = 2400;   // passos por segundo; toques por jogo (15 por segundo)
+
 export class Jogo {
   constructor({ jogo, nv, min, semente, aoEvento = () => {} }) {
-    al = gerador(semente);
-    Object.assign(this, { jogo, nv, dur: min * 60, ref: JOGOS[jogo].ref[nv] * min / 3, aoEvento });
+    al = this.al = gerador(semente);
+    const dur = min * 60;
+    Object.assign(this, { jogo, nv, dur, n: 0, total: Math.round(dur * TIQUES), registo: [], maior: 1, ref: JOGOS[jogo].ref[nv] * min / 3, aoEvento });
     this.state = { t: 0, pontos: 0, ganho: 0, serie: 0, msg: '', corMsg: BOM };
     this.setState(INICIAR[jogo](this));
   }
+  // Um toque do jogador. Fica no registo com o passo em que aconteceu: [passo, ação, valor, …]
+  fazer(k, a = 0) {
+    const x = ACOES[this.jogo][k];
+    if (!x || this.n >= this.total || this.registo.length >= MAX_TOQUES * 3 || !Number.isInteger(a) || a < 0 || a >= x[0](this.state)) return false;
+    al = this.al; this.registo.push(this.n, k, a); x[1](this, a); return true;
+  }
+  ate(n) { n = Math.min(n, this.total); while (this.n < n) this.avancar(); }
+  // Refaz a partida a partir dos toques. Devolve false se algum não for possível.
+  repetir(l, max = this.total) {
+    for (let i = 0; i + 2 < l.length; i += 3) {
+      if (!Number.isInteger(l[i]) || l[i] < this.n) return false;
+      if (l[i] > max) return true;
+      this.ate(l[i]); if (!this.fazer(l[i + 1], l[i + 2])) return false;
+    }
+    return true;
+  }
+  // O mesmo toque pode chegar como «baixar» e como «clicar»: conta uma vez.
+  fisico(clique) { const agora = Date.now(); if (clique && agora - (this.toque || 0) < 700) return false; if (!clique) this.toque = agora; return true; }
   setState(u) { Object.assign(this.state, typeof u === 'function' ? u(this.state) : u); }
   get passo() { return PASSO[this.jogo] || 5; }
   mult(serie = this.state.serie) { return Math.min(5, 1 + Math.floor(serie / this.passo)); }
   pts(v) { return Math.max(1, Math.round(v * 1000 / this.ref)); }
-  certo(base, msg, extra) { const s = this.state, m = this.mult(), v = this.pts(base * m); this.setState({ pontos: s.pontos + 1, ganho: s.ganho + v, serie: s.serie + 1, msg, corMsg: BOM, ...extra }); this.aoEvento('certo', v, this.mult() > m); }
+  certo(base, msg, extra) { const s = this.state, m = this.mult(), v = this.pts(base * m); this.setState({ pontos: s.pontos + 1, ganho: s.ganho + v, serie: s.serie + 1, msg, corMsg: BOM, ...extra }); this.maior = Math.max(this.maior, this.mult()); this.aoEvento('certo', v, this.mult() > m); }
   errado(msg, extra) { this.setState({ serie: 0, msg, corMsg: MAU, ...extra }); this.aoEvento('errado'); }
-  avancar(dt) {
-    const t = Math.min(this.dur, this.state.t + dt), j = this.jogo, s = this.state;
+  // Um passo de 1/60 s, sempre igual: o servidor e o telemóvel chegam ao mesmo resultado.
+  avancar() {
+    if (this.n >= this.total) return; al = this.al; this.n++;
+    const dt = 1 / TIQUES, t = this.n === this.total ? this.dur : this.n / TIQUES, j = this.jogo, s = this.state;
     this.setState({ t });
     if (j === 'fiscal' && t - s.f.desde > s.f.lim) this.errado('Demoraste demais.', { f: this.novoBilhete(s.f.p + 1, t, this.nv) });
     if (j === 'agulhas') this.andarComboios(dt, t);
@@ -310,10 +355,8 @@ export class Jogo {
     return ns;
   }
   falhasRitmo(t) { const i = this.state.b.findIndex((q) => !q.e && t - q.t > 0.17); if (i >= 0) this.errado('Falhaste uma.', { b: this.state.b.map((q) => (!q.e && t - q.t > 0.17 ? { ...q, e: 2 } : q)) }); }
-  bater(f, clique) {
-    const s = this.state, agora = Date.now();
-    if (clique && agora - (this.toque || 0) < 700) return;
-    if (!clique) this.toque = agora;
+  bater(f) {
+    const s = this.state;
     if (this.parado) return;
     let i = -1; s.b.forEach((q, k) => { if (!q.e && q.f === f && Math.abs(q.t - s.t) < 0.17 && (i < 0 || Math.abs(q.t - s.t) < Math.abs(s.b[i].t - s.t))) i = k; });
     if (i < 0) { this.prender(0.45); return this.errado('Fora do tempo.'); }
@@ -488,10 +531,7 @@ export class Jogo {
     }
     return { nv, f: 1, it, i: 0, tonto: 0 };
   }
-  mudarVia(f, clique) {
-    const agora = Date.now(); if (clique && agora - (this.toque || 0) < 700) return; if (!clique) this.toque = agora;
-    const y = this.state.y; this.setState({ y: { ...y, f: Math.max(0, Math.min(2, f)) } });
-  }
+  mudarVia(f) { const y = this.state.y; this.setState({ y: { ...y, f: Math.max(0, Math.min(2, f)) } }); }
   andarVia(t) {
     const y = this.state.y;
     while (y.i < y.it.length && y.it[y.i].t <= t) {
@@ -505,30 +545,30 @@ const pc = (v) => Math.max(0, Math.min(100, v)).toFixed(1) + '%';
 const VISTAS = {
   triagem(j, s) {
     const h = s.h;
-    return { vias: h.vias.map((v, i) => { let q = 1; while (v && v.at(-1 - q) === v.at(-1)) q++; const boa = v.length === 4 && new Set(v).size === 1; return { cl: (h.mao === i ? 'mao ' : '') + (boa ? 'boa' : ''), rotulo: 'Linha ' + (i + 1) + ': ' + (v ? [...v].join(' ') : 'vazia'), vagoes: [...v].map((c, k) => ({ c, cor: COR[c], cl: h.mao === i && k >= v.length - q ? 'sobe' : '' })), tocar: () => { j.aoEvento('toque'); j.tocarVia(i); } }; }), recomecar: () => j.setState({ h: { ...j.state.h, vias: j.state.h.inicio, mao: -1 }, msg: '' }), desistir: () => j.errado('Parque novo.', { h: j.novaTriagem(j.state.h.n, j.nv) }) };
+    return { vias: h.vias.map((v, i) => { let q = 1; while (v && v.at(-1 - q) === v.at(-1)) q++; const boa = v.length === 4 && new Set(v).size === 1; return { cl: (h.mao === i ? 'mao ' : '') + (boa ? 'boa' : ''), rotulo: 'Linha ' + (i + 1) + ': ' + (v ? [...v].join(' ') : 'vazia'), vagoes: [...v].map((c, k) => ({ c, cor: COR[c], cl: h.mao === i && k >= v.length - q ? 'sobe' : '' })), tocar: () => { j.aoEvento('toque'); j.fazer(0, i); } }; }), recomecar: () => j.fazer(1), desistir: () => j.fazer(2) };
   },
   energia(j, s) {
     const e = s.e, ac = j.acesos(e), L = 338 / e.w, D = { 1: 'M25 25V0', 2: 'M25 25H50', 4: 'M25 25V50', 8: 'M25 25H0' };
-    return { colunas: 'repeat(' + e.w + ', ' + L.toFixed(1) + 'px)', lado: L.toFixed(1) + 'px', ligados: e.alvos.filter((i) => ac.has(i)).length, alvos: e.alvos.length, pecas: e.base.map((m, i) => ({ d: [1, 2, 4, 8].filter((b) => m & b).map((b) => D[b]).join(''), rot: e.rot[i] * 90 + 'deg', cl: (ac.has(i) ? 'acesa ' : '') + (i === e.fonte ? 'fonte' : e.alvos.includes(i) ? 'alvo' : ''), icone: i === e.fonte ? 'M28 12L17 28h7l-2 11 11-16h-7z' : e.alvos.includes(i) ? 'M15 17q0-4 4-4h12q4 0 4 4v15q0 3-3 3H18q-3 0-3-3zM19 18v6h12v-6z' : '', rotulo: 'Peça ' + (i + 1) + (ac.has(i) ? ', com corrente' : ', sem corrente'), tocar: () => { j.aoEvento('toque'); j.girar(i); } })) };
+    return { colunas: 'repeat(' + e.w + ', ' + L.toFixed(1) + 'px)', lado: L.toFixed(1) + 'px', ligados: e.alvos.filter((i) => ac.has(i)).length, alvos: e.alvos.length, pecas: e.base.map((m, i) => ({ d: [1, 2, 4, 8].filter((b) => m & b).map((b) => D[b]).join(''), rot: e.rot[i] * 90 + 'deg', cl: (ac.has(i) ? 'acesa ' : '') + (i === e.fonte ? 'fonte' : e.alvos.includes(i) ? 'alvo' : ''), icone: i === e.fonte ? 'M28 12L17 28h7l-2 11 11-16h-7z' : e.alvos.includes(i) ? 'M15 17q0-4 4-4h12q4 0 4 4v15q0 3-3 3H18q-3 0-3-3zM19 18v6h12v-6z' : '', rotulo: 'Peça ' + (i + 1) + (ac.has(i) ? ', com corrente' : ', sem corrente'), tocar: () => { j.aoEvento('toque'); j.fazer(0, i); } })) };
   },
   lotacao(j, s) {
     const l = s.l, v = l.ev[l.i];
     return {
       titulo: l.i < 0 ? 'À partida' : v ? v.est : '', ver: l.i < l.ev.length, perguntar: l.i >= l.ev.length, pergunta: l.p, tempo: pc((l.ate - s.t) / l.dur * 100), passo: l.i < 0 ? 'Decora quantas pessoas vão' : 'Paragem ' + (l.i + 1) + ' de ' + l.ev.length,
-      carruagens: l.ini.map((q, i) => ({ nome: l.c > 1 ? 'Carruagem ' + (i + 1) : 'Comboio', partida: l.i < 0, q, mexe: !!v, sai: v ? '−' + v.d[i][0] : '', entra: v ? '+' + v.d[i][1] : '' })), opcoes: l.op.map((o) => ({ txt: o, tocar: () => j.contar(o) }))
+      carruagens: l.ini.map((q, i) => ({ nome: l.c > 1 ? 'Carruagem ' + (i + 1) : 'Comboio', partida: l.i < 0, q, mexe: !!v, sai: v ? '−' + v.d[i][0] : '', entra: v ? '+' + v.d[i][1] : '' })), opcoes: l.op.map((o, i) => ({ txt: o, tocar: () => j.fazer(0, i) }))
     };
   },
   perdidos(j, s) {
     const o = s.o;
-    return { pistas: o.pistas.map((txt) => ({ txt })), objetos: o.l.map((x) => { const d = DES[x.t]; return { corpo: d[0], pega: d[1], padrao: x.p ? d[1 + x.p] : '', larg: x.p === 2 ? 7 : 4, etiqueta: x.e ? 'M43 6h12v14H43z' : '', cor: OBJ.c[x.c][3], rotulo: [OBJ.t[x.t][0], OBJ.c[x.c][0], OBJ.p[x.p][0], OBJ.e[x.e][0]].join(', '), tocar: () => j.entregar(x) }; }) };
+    return { pistas: o.pistas.map((txt) => ({ txt })), objetos: o.l.map((x, i) => { const d = DES[x.t]; return { corpo: d[0], pega: d[1], padrao: x.p ? d[1 + x.p] : '', larg: x.p === 2 ? 7 : 4, etiqueta: x.e ? 'M43 6h12v14H43z' : '', cor: OBJ.c[x.c][3], rotulo: [OBJ.t[x.t][0], OBJ.c[x.c][0], OBJ.p[x.p][0], OBJ.e[x.e][0]].join(', '), tocar: () => j.fazer(0, i) }; }) };
   },
   transbordo(j, s) {
     const x = s.x;
-    return { para: x.para, tempo: pc(100 - (s.t - x.desde) / x.lim * 100), opcoes: x.op.map((o, i) => ({ letra: 'ABCD'[i], p: hora(o.p), d: o.d + ' min', troca: !!o.pe, direto: !o.pe, est: o.est || '', pe: o.pe + ' min a pé', a: o.pe ? hora(o.a) : '', b: o.pe ? hora(o.b) : '', d2: o.d2 + ' min', tocar: () => j.escolher(i) })) };
+    return { para: x.para, tempo: pc(100 - (s.t - x.desde) / x.lim * 100), opcoes: x.op.map((o, i) => ({ letra: 'ABCD'[i], p: hora(o.p), d: o.d + ' min', troca: !!o.pe, direto: !o.pe, est: o.est || '', pe: o.pe + ' min a pé', a: o.pe ? hora(o.a) : '', b: o.pe ? hora(o.b) : '', d2: o.d2 + ' min', tocar: () => j.fazer(0, i) })) };
   },
   via(j, s) {
-    const y = s.y, X = (f) => f * 117 + 58;
-    return { trem: X(y.f) - 24 + 'px', tremCl: s.t < y.tonto ? 'tonto' : '', chao: (s.t * 210 % 40).toFixed(1) + 'px', itens: y.it.filter((q) => !q.fora && q.t - s.t < 1.75 && q.t - s.t > -0.45).map((q) => ({ cl: q.k, x: X(q.f) - 40 + 'px', y: (330 - (q.t - s.t) * 210).toFixed(1) + 'px' })), faixas: [0, 1, 2].map((f) => ({ x: f * 117 + 'px', rotulo: 'Ir para a via ' + (f + 1), ir: () => j.mudarVia(f, false), clicar: () => j.mudarVia(f, true) })), esq: () => j.mudarVia(y.f - 1, false), dir: () => j.mudarVia(y.f + 1, false), esqC: () => j.mudarVia(y.f - 1, true), dirC: () => j.mudarVia(y.f + 1, true) };
+    const y = s.y, X = (f) => f * 117 + 58, via = (f, clique) => { if (j.fisico(clique)) j.fazer(0, Math.max(0, Math.min(2, f))); };
+    return { trem: X(y.f) - 24 + 'px', tremCl: s.t < y.tonto ? 'tonto' : '', chao: (s.t * 210 % 40).toFixed(1) + 'px', itens: y.it.filter((q) => !q.fora && q.t - s.t < 1.75 && q.t - s.t > -0.45).map((q) => ({ cl: q.k, x: X(q.f) - 40 + 'px', y: (330 - (q.t - s.t) * 210).toFixed(1) + 'px' })), faixas: [0, 1, 2].map((f) => ({ x: f * 117 + 'px', rotulo: 'Ir para a via ' + (f + 1), ir: () => via(f, false), clicar: () => via(f, true) })), esq: () => via(y.f - 1, false), dir: () => via(y.f + 1, false), esqC: () => via(y.f - 1, true), dirC: () => via(y.f + 1, true) };
   },
   fiscal(j, s) {
     const f = s.f, b = f.b, ve = (c) => REGRAS.slice(0, f.n + 2).some((x) => x.campo === c), campo = (x) => ({ nome: x[1], v: x[2], larg: x[0] === 'nome' ? 'span 2' : 'span 1' });
@@ -536,7 +576,7 @@ const VISTAS = {
       agora: hora(b.agora), zona: b.zona, regras: REGRAS.slice(0, f.n).map((x, i) => ({ txt: x.txt(b.zona), cl: i === f.n - 1 && f.n > 1 ? 'nova' : '' })), tipo: b.tipo, ouro: b.ouro,
       bilhete: [['val', 'Válido até', hora(b.val)], ['zonas', 'Zonas', b.zi === b.zf ? '' + b.zi : b.zi + ' a ' + b.zf], ['data', 'Data', b.data], ['serie', 'Série', b.serie], ['destino', 'Destino', b.destino], ['selo', 'Selo', b.selo], ['nome', 'Titular', b.nome], ['num', 'Número', b.num]].filter((x) => ve(x[0])).map(campo),
       cartao: [['nome', 'Nome', b.id], ['num', 'Número', b.numId], ['idade', 'Idade', b.idade + ' anos']].filter((x) => ve(x[0])).map(campo), temCartao: ve('idade'),
-      tempo: pc(100 - (s.t - f.desde) / f.lim * 100), recusar: () => j.decidir(false), passar: () => j.decidir(true)
+      tempo: pc(100 - (s.t - f.desde) / f.lim * 100), recusar: () => j.fazer(0, 0), passar: () => j.fazer(0, 1)
     };
   },
   agulhas(j, s) {
@@ -544,17 +584,17 @@ const VISTAS = {
     return {
       trilhos: TRILHOS, ativos: linha(N.S, N.J0) + JS.map((q, i) => linha(N[q], N[RAMOS[q][a.sw[i]]])).join(''),
       cais: a.ordem.map((l, i) => ({ letra: l, cor: COR[l], x: N['P' + i][0] - 24 + 'px', cl: s.t < a.brilho && a.mex.includes(i) ? 'trocou' : '' })),
-      agulhas: JS.map((q, i) => { const d = N[RAMOS[q][a.sw[i]]]; return { x: N[q][0] - 28 + 'px', y: N[q][1] - 28 + 'px', rot: Math.round(Math.atan2(N[q][0] - d[0], d[1] - N[q][1]) * 57.3) + 'deg', rotulo: 'Agulha ' + (i + 1) + ', virada para a ' + (a.sw[i] ? 'direita' : 'esquerda'), trocar: () => { j.setState({ a: { ...j.state.a, sw: j.state.a.sw.map((v, k) => (k === i ? 1 - v : v)) } }); j.aoEvento('toque'); } }; }),
+      agulhas: JS.map((q, i) => { const d = N[RAMOS[q][a.sw[i]]]; return { x: N[q][0] - 28 + 'px', y: N[q][1] - 28 + 'px', rot: Math.round(Math.atan2(N[q][0] - d[0], d[1] - N[q][1]) * 57.3) + 'deg', rotulo: 'Agulha ' + (i + 1) + ', virada para a ' + (a.sw[i] ? 'direita' : 'esquerda'), trocar: () => { j.fazer(0, i); j.aoEvento('toque'); } }; }),
       comboios: a.trens.map((c) => { const k = c.u / comp(c.de, c.para), p = N[c.de], z = N[c.para]; return { letra: c.letra, cor: COR[c.letra], x: (p[0] + (z[0] - p[0]) * k - 19).toFixed(1) + 'px', y: (p[1] + (z[1] - p[1]) * k - 19).toFixed(1) + 'px' }; })
     };
   },
   ligacao(j, s) {
     const r = s.r, gasto = j.custo(r);
     return {
-      gasto, limite: r.lim, encher: pc(gasto / r.lim * 100), limpar: () => j.setState({ r: { ...j.state.r, cam: [r.de] }, msg: '' }),
+      gasto, limite: r.lim, encher: pc(gasto / r.lim * 100), limpar: () => j.fazer(1),
       rede: r.ar.map((e) => linha(r.pos[e.a], r.pos[e.b])).join(''), corte: r.corte && !r.corte.nada ? linha(r.pos[r.corte.a], r.pos[r.corte.b]) : 'M0 0', caminho: r.cam.length > 1 ? 'M' + r.cam.map((i) => r.pos[i].join(' ')).join('L') : 'M0 0',
       pesos: r.ar.map((e) => ({ v: e.v, x: (r.pos[e.a][0] + r.pos[e.b][0]) / 2 - 12 + 'px', y: (r.pos[e.a][1] + r.pos[e.b][1]) / 2 - 11 + 'px' })),
-      nos: r.pos.map((p, i) => { const pt = i === r.de, ch = i === r.ate; return { x: p[0] - 22 + 'px', y: p[1] - 22 + 'px', cl: ch ? 'chegada' : pt ? 'partida' : r.cam.includes(i) ? 'usado' : '', txt: pt ? 'P' : ch ? 'C' : '', rotulo: pt ? 'Partida' : ch ? 'Chegada' : 'Estação ' + (i + 1), tocar: () => { j.aoEvento('toque'); j.tocarNo(i); } }; })
+      nos: r.pos.map((p, i) => { const pt = i === r.de, ch = i === r.ate; return { x: p[0] - 22 + 'px', y: p[1] - 22 + 'px', cl: ch ? 'chegada' : pt ? 'partida' : r.cam.includes(i) ? 'usado' : '', txt: pt ? 'P' : ch ? 'C' : '', rotulo: pt ? 'Partida' : ch ? 'Chegada' : 'Estação ' + (i + 1), tocar: () => { j.aoEvento('toque'); j.fazer(0, i); } }; })
     };
   },
   maquinista(j, s) {
@@ -563,50 +603,50 @@ const VISTAS = {
     return {
       faixas: m.zonas.filter((z) => z[1] > m.x && z[0] - m.x < R).map((z) => ({ y: y(Math.max(-60, z[0] - m.x)), h: ((z[1] - Math.max(m.x - 60, z[0])) * px).toFixed(1) + 'px', v: z[2] })),
       travessas: tr, marcaY: y(falta), alvoY: y(falta - m.tol), alvoH: (2 * m.tol * px).toFixed(1) + 'px', vel: kmh, corVel: kmh > lim ? '#FF6F7D' : '#FFFFFF', limite: lim, distancia: falta.toFixed(falta < 20 ? 1 : 0).replace('.', ',') + ' m', margem: m.tol + ' m', chuva: m.chuva,
-      punho: m.nivel > 0 ? 'Força ' + m.nivel : m.nivel < 0 ? 'Freio ' + -m.nivel : 'Ponto morto', travar: () => { j.alavanca(-1); j.aoEvento('toque'); }, acelerar: () => { j.alavanca(1); j.aoEvento('toque'); }
+      punho: m.nivel > 0 ? 'Força ' + m.nivel : m.nivel < 0 ? 'Freio ' + -m.nivel : 'Ponto morto', travar: () => { j.fazer(0, 0); j.aoEvento('toque'); }, acelerar: () => { j.fazer(0, 1); j.aoEvento('toque'); }
     };
   },
   avisos(j, s) {
     const v = s.v, a = v.av[v.i], p = v.pgs[Math.max(0, v.j)], dur = v.j < 0 ? (v.nv ? 3 : 3.6) : 9;
-    return { ver: v.j < 0, perguntar: v.j >= 0, n: 'Aviso ' + (v.i + 1) + ' de ' + v.av.length, d: a.d, l: a.l, h: hora(a.h), a: a.a ? a.a + ' min' : 'Não', pergunta: p.p, opcoes: p.op.map((o) => ({ txt: o, tocar: () => j.responder(o) })), tempo: pc((v.ate - s.t) / dur * 100) };
+    return { ver: v.j < 0, perguntar: v.j >= 0, n: 'Aviso ' + (v.i + 1) + ' de ' + v.av.length, d: a.d, l: a.l, h: hora(a.h), a: a.a ? a.a + ' min' : 'Não', pergunta: p.p, opcoes: p.op.map((o, i) => ({ txt: o, tocar: () => j.fazer(0, i) })), tempo: pc((v.ate - s.t) / dur * 100) };
   },
   lugares(j, s) {
     const g = s.g;
     return {
       pistas: g.pistas.map((p, i) => ({ txt: p[0], cl: g.falha.includes(i) ? 'falha' : '' })), colunas: '66px repeat(' + g.w + ', minmax(0, 1fr))', bancos: [{ txt: '' }].concat(Array.from({ length: g.w }, (_, i) => ({ txt: 'Banco ' + (i + 1) }))),
-      sitios: [0, 1].flatMap((f) => [{ fila: f ? 'Corredor' : 'Janela' }].concat(Array.from({ length: g.w }, (_, c) => { const i = f * g.w + c, p = g.pos[i]; return { lugar: true, txt: p < 0 ? '' : g.gente[p], cl: p < 0 ? '' : 'cheio', rotulo: 'Banco ' + (c + 1) + (f ? ', corredor' : ', janela') + (p < 0 ? ', livre' : ', ' + g.gente[p]), tocar: () => { j.aoEvento('toque'); j.sentar(i); } }; }))),
-      gente: g.gente.map((txt, p) => ({ txt, cl: g.mao === p ? 'mao' : g.pos.includes(p) ? 'sentado' : '', tocar: () => { j.aoEvento('toque'); j.pegar(p); } }))
+      sitios: [0, 1].flatMap((f) => [{ fila: f ? 'Corredor' : 'Janela' }].concat(Array.from({ length: g.w }, (_, c) => { const i = f * g.w + c, p = g.pos[i]; return { lugar: true, txt: p < 0 ? '' : g.gente[p], cl: p < 0 ? '' : 'cheio', rotulo: 'Banco ' + (c + 1) + (f ? ', corredor' : ', janela') + (p < 0 ? ', livre' : ', ' + g.gente[p]), tocar: () => { j.aoEvento('toque'); j.fazer(0, i); } }; }))),
+      gente: g.gente.map((txt, p) => ({ txt, cl: g.mao === p ? 'mao' : g.pos.includes(p) ? 'sentado' : '', tocar: () => { j.aoEvento('toque'); j.fazer(1, p); } }))
     };
   },
   bilheteira(j, s) {
     const k = s.k;
-    return { itens: k.it.map((x) => ({ nome: (x.k > 1 ? x.k + ' x ' : '') + x.nome, preco: euros(x.p) })), pago: euros(k.pago), dado: euros(k.dado), tempo: pc(100 - (s.t - k.desde) / k.lim * 100), moedas: MOEDAS.map((c) => ({ txt: c >= 100 ? c / 100 + ' €' : c + ' c', cl: c >= 500 ? 'nota' : c >= 100 ? 'prata' : c >= 10 ? 'ouro' : 'cobre', tocar: () => { j.aoEvento('toque'); j.dar(c); } })) };
+    return { itens: k.it.map((x) => ({ nome: (x.k > 1 ? x.k + ' x ' : '') + x.nome, preco: euros(x.p) })), pago: euros(k.pago), dado: euros(k.dado), tempo: pc(100 - (s.t - k.desde) / k.lim * 100), moedas: MOEDAS.map((c, i) => ({ txt: c >= 100 ? c / 100 + ' €' : c + ' c', cl: c >= 500 ? 'nota' : c >= 100 ? 'prata' : c >= 10 ? 'ouro' : 'cobre', tocar: () => { j.aoEvento('toque'); j.fazer(0, i); } })) };
   },
   ritmo(j, s) {
-    return { notas: s.b.filter((q) => q.e !== 1 && q.t - s.t < 1.7 && q.t - s.t > -0.2).map((q) => ({ x: q.f * 117 + 8 + 'px', y: (346 - (q.t - s.t) * 215).toFixed(1) + 'px', cor: q.e === 2 ? '#4A4F7A' : COR3[q.f] })), botoes: COR3.map((cor, f) => ({ cor, nome: ['Esquerda', 'Meio', 'Direita'][f], baixar: () => j.bater(f, false), clicar: () => j.bater(f, true) })) };
+    return { notas: s.b.filter((q) => q.e !== 1 && q.t - s.t < 1.7 && q.t - s.t > -0.2).map((q) => ({ x: q.f * 117 + 8 + 'px', y: (346 - (q.t - s.t) * 215).toFixed(1) + 'px', cor: q.e === 2 ? '#4A4F7A' : COR3[q.f] })), botoes: COR3.map((cor, f) => ({ cor, nome: ['Esquerda', 'Meio', 'Direita'][f], baixar: () => { if (j.fisico(false)) j.fazer(0, f); }, clicar: () => { if (j.fisico(true)) j.fazer(0, f); } })) };
   },
   cacifo(j, s) {
     const c = s.c;
     return {
       regra: c.q + ' algarismos diferentes, de 1 a ' + c.max + '.',
       tentativas: Array.from({ length: 7 }, (_, i) => { const q = c.tent[i], vez = i === c.tent.length; return { cl: q ? 'feita' : vez ? 'vez' : '', digitos: Array.from({ length: c.q }, (_, k) => ({ v: q ? q.a[k] : vez ? c.atual[k] || '' : '' })), feita: !!q, sitio: q?.sitio, fora: q?.fora }; }),
-      teclas: Array.from({ length: c.max }, (_, i) => ({ txt: i + 1, cl: c.atual.includes(i + 1) ? 'usada' : '', tocar: () => { j.aoEvento('toque'); j.digito(i + 1); } }))
+      teclas: Array.from({ length: c.max }, (_, i) => ({ txt: i + 1, cl: c.atual.includes(i + 1) ? 'usada' : '', tocar: () => { j.aoEvento('toque'); j.fazer(0, i); } }))
     };
   },
   painel(j, s) {
     const p = s.p, l = (q) => ({ d: q.d, h: hora(q.h), l: q.l });
-    return { certo: p.ls.map(l), outro: p.ls.map((q, i) => ({ ...l(i === p.i ? p.m : q), tocar: () => j.apontar(i) })) };
+    return { certo: p.ls.map(l), outro: p.ls.map((q, i) => ({ ...l(i === p.i ? p.m : q), tocar: () => j.fazer(0, i) })) };
   },
   bagageira(j, s) {
     const z = s.z, f = z.pc[z.sel].f;
     return {
-      casas: z.g.map((v, i) => ({ cor: v || 'transparent', cl: v ? 'cheia' : j.cabe(z.g, f, i % 7, Math.floor(i / 7)) ? 'cabe' : '', rotulo: 'Linha ' + (Math.floor(i / 7) + 1) + ', coluna ' + (i % 7 + 1) + (v ? ', ocupado' : ', livre'), tocar: () => { j.aoEvento('toque'); j.pousar(i); } })),
-      malas: z.pc.map((q, k) => { const w = Math.max(...q.f.map((e) => e[0])) + 1, h = Math.max(...q.f.map((e) => e[1])) + 1; return { cl: k === z.sel ? 'escolhida' : '', rotulo: 'Mala ' + (k + 1), quadrados: q.f.map(([a, b]) => ({ x: 55 - w * 12 + a * 24 + 'px', y: 45 - h * 12 + b * 24 + 'px', cor: q.cor })), tocar: () => { j.aoEvento('toque'); j.setState({ z: { ...j.state.z, sel: k } }); } }; })
+      casas: z.g.map((v, i) => ({ cor: v || 'transparent', cl: v ? 'cheia' : j.cabe(z.g, f, i % 7, Math.floor(i / 7)) ? 'cabe' : '', rotulo: 'Linha ' + (Math.floor(i / 7) + 1) + ', coluna ' + (i % 7 + 1) + (v ? ', ocupado' : ', livre'), tocar: () => { j.aoEvento('toque'); j.fazer(0, i); } })),
+      malas: z.pc.map((q, k) => { const w = Math.max(...q.f.map((e) => e[0])) + 1, h = Math.max(...q.f.map((e) => e[1])) + 1; return { cl: k === z.sel ? 'escolhida' : '', rotulo: 'Mala ' + (k + 1), quadrados: q.f.map(([a, b]) => ({ x: 55 - w * 12 + a * 24 + 'px', y: 45 - h * 12 + b * 24 + 'px', cor: q.cor })), tocar: () => { j.aoEvento('toque'); j.fazer(1, k); } }; })
     };
   },
   letras(j, s) {
     const w = s.w;
-    return { palavra: Array.from({ length: w.p.length }, (_, i) => ({ txt: w.u[i] === undefined ? '' : w.x[w.u[i]] })), letras: w.x.map((txt, i) => ({ txt, cl: w.u.includes(i) ? 'usada' : '', tocar: () => { j.aoEvento('toque'); j.letra(i); } })), apagar: () => j.setState({ w: { ...j.state.w, u: [] }, msg: '' }), desistir: () => j.saltarPalavra() };
+    return { palavra: Array.from({ length: w.p.length }, (_, i) => ({ txt: w.u[i] === undefined ? '' : w.x[w.u[i]] })), letras: w.x.map((txt, i) => ({ txt, cl: w.u.includes(i) ? 'usada' : '', tocar: () => { j.aoEvento('toque'); j.fazer(0, i); } })), apagar: () => j.fazer(1), desistir: () => j.fazer(2) };
   }
 };
 
