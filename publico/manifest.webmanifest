@@ -1,0 +1,1 @@
+{ "name": "O Passageiro", "short_name": "Passageiro", "lang": "pt-PT", "start_url": "/", "display": "standalone", "orientation": "portrait", "background_color": "#0C1533", "theme_color": "#0C1533", "icons": [{ "src": "icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }, { "src": "icone-180.png", "sizes": "180x180", "type": "image/png" }] }

@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>O Passageiro</title>
+<meta name="description" content="Minijogos entre paragens, contra quem vai no mesmo comboio.">
+<meta name="theme-color" content="#0C1533">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="O Passageiro">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icone-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700;800&family=Bungee&display=swap">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<div id="cena" aria-hidden="true"></div>
+<main id="moldura"><div id="palco"><div id="app"></div><div id="efeitos" aria-hidden="true"></div></div></main>
+<div id="portas" aria-hidden="true"><i></i><i></i></div>
+<noscript>O jogo precisa de JavaScript.</noscript>
+
+<template id="ecras">
+<x-se quando="inicio">
+<section class="ecra inicio">
+  <div class="topo-inicio"><button class="pastilha" ao-tocar="mudarSom" aria-label="{{ somRotulo }}">{{ somTxt }}</button><button class="pastilha" ao-tocar="mudarMusica">{{ musicaTxt }}</button><x-se quando="recorde"><span class="pastilha">Recorde <b>{{ recorde }}</b></span></x-se></div>
+  <h1 class="logo"><span>O</span>Passageiro</h1>
+  <p class="lema">Um jogo em cada paragem.<br>Ganha quem fizer mais pontos.</p>
+  <div class="mola"></div>
+  <label class="alcunha">A tua alcunha<input type="text" maxlength="12" autocomplete="off" spellcheck="false" value="{{ nomeInicial }}" placeholder="Passageiro" ao-escrever="mudarNome"></label>
+  <button class="bt amarelo grande" ao-tocar="abrirComboios">Apanhar o comboio</button>
+  <button class="bt azul" ao-tocar="abrirAmigos">Jogar com amigos</button>
+  <div class="dois"><button class="bt escuro" ao-tocar="jogarSo">Viajar sozinho</button><button class="bt escuro" ao-tocar="abrirTreino">Treinar</button></div>
+  <p class="nota aviso" role="status">{{ avisoInicio }}</p>
+</section>
+</x-se>
+
+<x-se quando="treino">
+<section class="ecra treino">
+  <header class="barra"><button class="redondo" ao-tocar="voltar" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>Treinar</h2></header>
+  <div class="separador"><button class="{{ nvCl1 }}" ao-tocar="nivel1">Nível 1</button><button class="{{ nvCl2 }}" ao-tocar="nivel2">Nível 2</button></div>
+  <div class="cartas"><x-cada lista="cartas" como="q"><button class="carta" style="--c:{{ q.cor }}" ao-tocar="q.tocar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ q.icone }}"/></svg><b>{{ q.nome }}</b><small>{{ q.sub }}</small></button></x-cada></div>
+</section>
+</x-se>
+
+<x-se quando="linha">
+<section class="ecra comboios">
+  <header class="barra"><button class="redondo" ao-tocar="irInicio" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>Que linha?</h2></header>
+  <div class="linhas"><x-cada lista="linhas" como="l"><button style="--c:{{ l.cor }}" ao-tocar="l.tocar"><i aria-hidden="true"></i><b>{{ l.nome }}</b><small>{{ l.sub }}</small></button></x-cada></div>
+  <div class="mola"></div><p class="nota">Horários oficiais da CP.</p>
+</section>
+</x-se>
+
+<x-se quando="estacao">
+<section class="ecra comboios" style="--c:{{ cor }}">
+  <header class="barra"><button class="redondo" ao-tocar="mudarLinha" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>Onde entras?</h2></header>
+  <div class="mapa"><x-cada lista="paragensLinha" como="p"><button class="{{ p.cl }}" ao-tocar="p.tocar"><i aria-hidden="true"></i>{{ p.nome }}</button></x-cada></div>
+</section>
+</x-se>
+
+<x-se quando="partidas">
+<section class="ecra comboios" style="--c:{{ cor }}">
+  <header class="barra"><button class="redondo" ao-tocar="irInicio" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>Partidas</h2></header>
+  <div class="placa-estacao trocar"><small>Linha de {{ linhaNome }}</small><strong>{{ estNome }}</strong><div class="dois"><button ao-tocar="mudarEstacao">Mudar estação</button><button ao-tocar="mudarLinha">Mudar linha</button></div></div>
+  <x-se quando="doisSentidos"><div class="separador"><button class="{{ s0 }}" ao-tocar="sentido0">{{ sent0 }}</button><button class="{{ s1 }}" ao-tocar="sentido1">{{ sent1 }}</button></div></x-se>
+  <div class="painel-partidas"><x-cada lista="lista" como="p"><button class="{{ p.cl }}" ao-tocar="p.tocar"><strong>{{ p.hora }}</strong><span><b>{{ p.destino }}</b><small>{{ p.sub }}</small></span><em>{{ p.quando }}</em></button></x-cada><x-se quando="haMais"><button class="mais" ao-tocar="maisTarde">Ver mais tarde</button></x-se><x-se quando="semComboios"><p class="nota">Não há mais comboios nas próximas horas.</p></x-se></div>
+  <p class="nota" role="status">{{ avisoComboio }}</p>
+</section>
+</x-se>
+
+<x-se quando="espera">
+<section class="ecra comboios espera" style="--c:{{ cor }}">
+  <header class="barra"><button class="redondo" ao-tocar="sairCais" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>No cais</h2></header>
+  <div class="placa-estacao"><small>{{ partida }} para {{ destino }}</small><strong>{{ estNome }}</strong></div>
+  <div class="falta"><small>{{ faltaTxt }}</small><strong role="timer">{{ falta }}</strong><span>Primeiro jogo: <b>{{ primeiro }}</b></span></div>
+  <h3>{{ quantos }}</h3>
+  <div class="gente-lista"><x-cada lista="gente" como="g"><div class="pessoa {{ g.cl }}"><i style="background:{{ g.cor }}">{{ g.letra }}</i><b>{{ g.nome }}</b><span>{{ g.sub }}</span></div></x-cada></div>
+  <div class="mola"></div><p class="nota">O jogo começa sozinho à hora de partida.</p>
+</section>
+</x-se>
+
+<x-se quando="amigos">
+<section class="ecra comboios">
+  <header class="barra"><button class="redondo" ao-tocar="irInicio" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>Com amigos</h2></header>
+  <label class="alcunha">A tua alcunha<input type="text" maxlength="12" autocomplete="off" spellcheck="false" value="{{ nomeInicial }}" placeholder="Passageiro" ao-escrever="mudarNome"></label>
+  <div class="caixa-sala"><h3>Deram-te um código?</h3><input class="codigo" type="text" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Código da sala" placeholder="-----" value="{{ codigoInicial }}" ao-escrever="mudarCodigo"><button class="bt amarelo grande" ao-tocar="entrarCodigo">Entrar na sala</button></div>
+  <div class="caixa-sala"><h3>És tu que organizas?</h3><p>Cria uma sala e manda o convite.</p><button class="bt azul grande" ao-tocar="criarSala">Criar sala</button></div>
+  <p class="nota" role="status">{{ avisoAmigos }}</p>
+</section>
+</x-se>
+
+<x-se quando="cais">
+<section class="ecra cais-ecra">
+  <header class="barra"><button class="redondo" ao-tocar="voltar" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>No cais</h2></header>
+  <div class="placa sala"><small>Código da sala, em {{ endereco }}</small><strong>{{ codigo }}</strong><button ao-tocar="partilhar">{{ partilharTxt }}</button></div>
+  <h3>A bordo: {{ quantos }}</h3>
+  <div class="gente-lista"><x-cada lista="gente" como="g"><div class="pessoa {{ g.cl }}"><i style="background:{{ g.cor }}">{{ g.letra }}</i><b>{{ g.nome }}</b><span>{{ g.sub }}</span></div></x-cada></div>
+  <div class="separador"><button class="{{ curtaCl }}" ao-tocar="curta">3 paragens, 8 min</button><button class="{{ longaCl }}" ao-tocar="longa">7 paragens, 19 min</button></div>
+  <button class="bt amarelo grande" ao-tocar="partir">Partir</button>
+  <p class="nota" role="status">{{ avisoCais }}</p>
+</section>
+</x-se>
+
+<x-se quando="contagem">
+<section class="ecra contagem" style="--c:{{ cor }}">
+  <div class="seguir"><small>{{ segTxt }}</small><x-se quando="temTroco"><b>{{ de }}</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15M6 13l6 6 6-6"/></svg><b>{{ para }}</b></x-se></div>
+  <div class="medalha"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ icone }}"/></svg></div>
+  <h2>{{ nome }}</h2>
+  <p class="etiquetas"><span>{{ nivel }}</span><span>{{ minutos }} min</span></p>
+  <p class="como">{{ como }}</p>
+  <div class="mola"></div>
+  <div class="numero" aria-live="assertive">{{ conta }}</div>
+  <x-se quando="podeSaltar"><button class="bt escuro" ao-tocar="saltar">Começar já</button></x-se>
+</section>
+</x-se>
+
+<x-se quando="jogo">
+<section class="ecra jogo {{ fogo }}" style="--c:{{ cor }}">
+  <header class="painel-topo">
+    <div class="via"><button class="redondo" ao-tocar="abrirPausa" aria-label="Pausa"><svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg></button>
+      <div class="trajeto"><div class="nomes"><span>{{ de }}</span><span>{{ para }}</span></div><div class="carril"><i style="width:{{ feito }}"></i><svg style="left:{{ feito }}" viewBox="0 0 44 20" aria-hidden="true"><path d="M2 3h30q10 4 10 13H2z" fill="#FFC22E"/><path d="M6 6h6v5H6zM15 6h6v5h-6zM24 6h6q4 1 5 5H24z" fill="#13204A"/><path d="M2 14h39" stroke="#fff" stroke-width="2"/></svg></div></div>
+      <strong class="{{ relogioCl }}">{{ falta }}</strong></div>
+    <div class="marcador"><h2>{{ nome }}</h2><span class="combo {{ comboCl }}"><b>x{{ mult }}</b><i style="width:{{ comboEncher }}"></i></span><strong class="pontos">{{ ganho }}</strong></div>
+    <x-se quando="temViva"><div class="viva" aria-label="Classificação ao vivo"><x-cada lista="viva" como="x"><div class="{{ x.cl }}"><span>{{ x.lugar }}. {{ x.nome }}</span><b>{{ x.v }}</b></div></x-cada></div></x-se>
+  </header>
+  <div class="mesa {{ mesaCl }}">
+
+  <x-se quando="ver.fiscal"><div class="coluna">
+    <div class="agora"><span>Agora <b>{{ j.agora }}</b></span><span>Zona <b>{{ j.zona }}</b></span></div>
+    <div class="caixa regras"><x-cada lista="j.regras" como="r"><div class="{{ r.cl }}">{{ r.txt }}</div></x-cada></div>
+    <div class="mola"></div>
+    <div class="bilhete">
+      <div class="linha"><strong class="tipo">{{ j.tipo }}</strong><x-se quando="j.ouro"><strong class="livre">Livre-trânsito</strong></x-se></div>
+      <div class="campos"><x-cada lista="j.bilhete" como="k"><div style="grid-column:{{ k.larg }}">{{ k.nome }}<b>{{ k.v }}</b></div></x-cada></div>
+      <x-se quando="j.temCartao"><div class="cartao"><strong>Cartão de identidade</strong><div class="linha"><x-cada lista="j.cartao" como="k"><div>{{ k.nome }}<b>{{ k.v }}</b></div></x-cada></div></div></x-se>
+    </div>
+    <div class="tempo"><i style="width:{{ j.tempo }}"></i></div>
+    <div class="mola"></div>
+    <p class="msg" style="color:{{ corMsg }}">{{ msg }}</p>
+    <div class="dois"><button class="bt vermelho grande" ao-tocar="j.recusar">Recusar</button><button class="bt verde grande" ao-tocar="j.passar">Deixar passar</button></div>
+  </div></x-se>
+
+  <x-se quando="ver.agulhas"><div class="coluna centro">
+    <div class="tabuleiro" style="height:470px">
+      <svg viewBox="0 0 350 470" width="350" height="470" aria-hidden="true"><path d="{{ j.trilhos }}" class="t-fundo"/><path d="{{ j.trilhos }}" class="t-carril"/><path d="{{ j.ativos }}" class="t-ativo"/></svg>
+      <x-cada lista="j.cais" como="k"><div class="cais {{ k.cl }}" style="left:{{ k.x }};background:{{ k.cor }}">{{ k.letra }}</div></x-cada>
+      <x-cada lista="j.agulhas" como="a"><button class="agulha" style="left:{{ a.x }};top:{{ a.y }}" aria-label="{{ a.rotulo }}" ao-tocar="a.trocar"><svg viewBox="0 0 50 50" style="transform:rotate({{ a.rot }})" aria-hidden="true"><path d="M25 9v31M14 29l11 12 11-12"/></svg></button></x-cada>
+      <x-cada lista="j.comboios" como="c"><div class="comboio" style="left:{{ c.x }};top:{{ c.y }};background:{{ c.cor }}">{{ c.letra }}</div></x-cada>
+    </div>
+    <p class="msg" style="color:{{ corMsg }}">{{ msg }}</p>
+  </div></x-se>
+
+  <x-se quando="ver.ligacao"><div class="coluna centro">
+    <div class="agora"><span>Gastaste <b>{{ j.gasto }}</b></span><span>Limite <b>{{ j.limite }} min</b></span></div>
+    <div class="tempo"><i style="width:{{ j.encher }}"></i></div>
+    <div class="tabuleiro" style="height:430px">
+      <svg viewBox="0 0 350 430" width="350" height="430" aria-hidden="true"><path d="{{ j.rede }}" class="r-rede"/><path d="{{ j.corte }}" class="r-corte"/><path d="{{ j.caminho }}" class="r-caminho"/></svg>
+      <x-cada lista="j.pesos" como="p"><div class="peso" style="left:{{ p.x }};top:{{ p.y }}">{{ p.v }}</div></x-cada>
+      <x-cada lista="j.nos" como="n"><button class="no {{ n.cl }}" style="left:{{ n.x }};top:{{ n.y }}" aria-label="{{ n.rotulo }}" ao-tocar="n.tocar"><span>{{ n.txt }}</span></button></x-cada>
+    </div>
+    <p class="msg" style="color:{{ corMsg }}">{{ msg }}</p>
+    <button class="bt escuro" ao-tocar="j.limpar">Recomeçar o caminho</button>
+  </div></x-se>
+
+  <x-se quando="ver.maquinista"><div class="coluna centro">
+    <div class="cabina">
+      <div class="linha-ferrea">
+        <x-cada lista="j.faixas" como="z"><div class="faixa" style="bottom:{{ z.y }};height:{{ z.h }}"><b>{{ z.v }}</b></div></x-cada>
+        <x-cada lista="j.travessas" como="z"><div class="travessa" style="bottom:{{ z.y }}"></div></x-cada>
+        <div class="carris"></div>
+        <div class="alvo" style="bottom:{{ j.alvoY }};height:{{ j.alvoH }}"></div><div class="marca" style="bottom:{{ j.marcaY }}"></div>
+        <div class="locomotiva"><i></i></div>
+        <x-se quando="j.chuva"><div class="chuva"></div></x-se>
+      </div>
+      <div class="mostradores"><div>km/h<b class="vel" style="color:{{ j.corVel }}">{{ j.vel }}</b></div><div class="sinal"><b>{{ j.limite }}</b></div><div>Até à marca<b class="dist">{{ j.distancia }}</b></div><div>Margem<b>{{ j.margem }}</b></div><x-se quando="j.chuva"><strong class="molhado">Chuva: trava mais cedo</strong></x-se></div>
+    </div>
+    <p class="msg" style="color:{{ corMsg }}">{{ msg }}</p>
+    <div class="comandos"><button class="bt vermelho grande" ao-tocar="j.travar">Travar</button><b>{{ j.punho }}</b><button class="bt verde grande" ao-tocar="j.acelerar">Acelerar</button></div>
+  </div></x-se>
+
+  <x-se quando="ver.avisos"><div class="coluna centro">
+    <x-se quando="j.ver"><div class="quadro"><small>{{ j.n }}</small><strong>{{ j.d }}</strong><div><span>Linha<b>{{ j.l }}</b></span><span>Hora<b>{{ j.h }}</b></span><span>Atraso<b>{{ j.a }}</b></span></div></div></x-se>
+    <x-se quando="j.perguntar"><h3 class="pergunta">{{ j.pergunta }}</h3><div class="opcoes"><x-cada lista="j.opcoes" como="o"><button class="bt claro grande" ao-tocar="o.tocar">{{ o.txt }}</button></x-cada></div></x-se>
+    <div class="tempo"><i style="width:{{ j.tempo }}"></i></div>
+    <p class="msg" style="color:{{ corMsg }}">{{ msg }}</p>
+  </div></x-se>
+
+  <x-se quando="ver.lugares"><div class="coluna centro">
+    <div class="caixa pistas"><x-cada lista="j.pistas" como="p"><div class="{{ p.cl }}">{{ p.txt }}</div></x-cada></div>
+    <div class="lugares" style="grid-template-columns:{{ j.colunas }}"><x-cada lista="j.bancos" como="b"><span>{{ b.txt }}</span></x-cada><x-cada lista="j.sitios" como="q"><x-se quando="q.fila"><span class="fila">{{ q.fila }}</span></x-se><x-se quando="q.lugar"><button class="banco {{ q.cl }}" aria-label="{{ q.rotulo }}" ao-tocar="q.tocar">{{ q.txt }}</button></x-se></x-cada></div>
+    <p class="msg" style="color:{{ corMsg }}">{{ msg }}</p>
+    <div class="quatro"><x-cada lista="j.gente" como="p"><button class="bt pequeno passageiro {{ p.cl }}" ao-tocar="p.tocar">{{ p.txt }}</button></x-cada></div>
+  </div></x-se>
+
+  <x-se quando="ver.bilheteira"><div class="coluna centro">
+    <div class="bilhete conta"><x-cada lista="j.itens" como="i"><div class="linha"><span>{{ i.nome }}</span><b>{{ i.preco }}</b></div></x-cada><div class="mola"></div><div class="linha total"><span>Pagou com</span><b>{{ j.pago }}</b></div></div>
+    <div class="tempo"><i style="width:{{ j.tempo }}"></i></div>
+    <div class="agora"><span>Já deste</span><b class="dado">{{ j.dado }}</b></div>
+    <div class="quatro moedas"><x-cada lista="j.moedas" como="m"><button class="moeda {{ m.cl }}" ao-tocar="m.tocar">{{ m.txt }}</button></x-cada></div>
+    <p class="msg" style="color:{{ corMsg }}">{{ msg }}</p>
+  </div></x-se>
+
+  <x-se quando="ver.ritmo"><div class="coluna centro">
+    <div class="tabuleiro pista" style="height:400px"><i></i><i></i><div class="alvo-ritmo"></div><x-cada lista="j.notas" como="n"><div class="barra-ritmo" style="left:{{ n.x }};top:{{ n.y }};background:{{ n.cor }}"></div></x-cada></div>
+    <div class="tres"><x-cada lista="j.botoes" como="k"><button class="bt bater" style="--b:{{ k.cor }}" ao-baixar="k.baixar" ao-tocar="k.clicar">{{ k.nome }}</button></x-cada></div>
+    <p class="msg" style="color:{{ corMsg }}">{{ msg }}</p>
+  </div></x-se>
+
+  <x-se quando="ver.cacifo"><div class="coluna centro">
+    <p class="dica">{{ j.regra }}</p>
+    <div class="cofre"><x-cada lista="j.tentativas" como="q"><div class="tentativa {{ q.cl }}"><div><x-cada lista="q.digitos" como="d"><i>{{ d.v }}</i></x-cada></div><x-se quando="q.feita"><span><b class="ok">{{ q.sitio }}</b> no sítio <b class="quase">{{ q.fora }}</b> fora</span></x-se></div></x-cada></div>
+    <p class="msg" style="color:{{ corMsg }}">{{ msg }}</p>
+    <div class="quatro"><x-cada lista="j.teclas" como="k"><button class="bt claro {{ k.cl }}" ao-tocar="k.tocar">{{ k.txt }}</button></x-cada></div>
+  </div></x-se>
+
+  <x-se quando="ver.painel"><div class="coluna centro">
+    <div class="partidas papel"><x-cada lista="j.certo" como="q"><div><span>{{ q.h }}</span><b>{{ q.d }}</b><span>{{ q.l }}</span></div></x-cada></div>
+    <p class="msg" style="color:{{ corMsg }}">{{ msg }}</p>
+    <div class="partidas led"><x-cada lista="j.outro" como="q"><button ao-tocar="q.tocar"><span>{{ q.h }}</span><b>{{ q.d }}</b><span>{{ q.l }}</span></button></x-cada></div>
+  </div></x-se>
+
+  <x-se quando="ver.bagageira"><div class="coluna centro">
+    <div class="grelha"><x-cada lista="j.casas" como="q"><button class="{{ q.cl }}" style="--b:{{ q.cor }}" aria-label="{{ q.rotulo }}" ao-tocar="q.tocar"></button></x-cada></div>
+    <p class="msg" style="color:{{ corMsg }}">{{ msg }}</p>
+    <p class="dica">Escolhe uma mala. Os pontos mostram onde cabe o canto de cima.</p>
+    <div class="tres"><x-cada lista="j.malas" como="k"><button class="mala {{ k.cl }}" aria-label="{{ k.rotulo }}" ao-tocar="k.tocar"><x-cada lista="k.quadrados" como="u"><i style="left:{{ u.x }};top:{{ u.y }};background:{{ u.cor }}"></i></x-cada></button></x-cada></div>
+  </div></x-se>
+
+  <x-se quando="ver.letras"><div class="coluna centro">
+    <div class="palavra"><x-cada lista="j.palavra" como="q"><i>{{ q.txt }}</i></x-cada></div>
+    <p class="msg" style="color:{{ corMsg }}">{{ msg }}</p>
+    <div class="quatro"><x-cada lista="j.letras" como="k"><button class="bt papel letra {{ k.cl }}" ao-tocar="k.tocar">{{ k.txt }}</button></x-cada></div>
+    <div class="dois"><button class="bt escuro" ao-tocar="j.apagar">Apagar</button><button class="bt escuro" ao-tocar="j.desistir">Desistir desta</button></div>
+  </div></x-se>
+  <x-se quando="ver.triagem"><div class="coluna centro">
+    <div class="parque"><x-cada lista="j.vias" como="v"><button class="ramal {{ v.cl }}" aria-label="{{ v.rotulo }}" ao-tocar="v.tocar"><x-cada lista="v.vagoes" como="q"><i class="{{ q.cl }}" style="--b:{{ q.cor }}">{{ q.c }}</i></x-cada></button></x-cada></div>
+    <p class="msg" style="color:{{ corMsg }}">{{ msg }}</p>
+    <div class="dois"><button class="bt escuro" ao-tocar="j.recomecar">Recomeçar</button><button class="bt escuro" ao-tocar="j.desistir">Outro parque</button></div>
+  </div></x-se>
+
+  <x-se quando="ver.energia"><div class="coluna centro">
+    <div class="agora"><span>Comboios com corrente</span><b>{{ j.ligados }} de {{ j.alvos }}</b></div>
+    <div class="rede-eletrica" style="grid-template-columns:{{ j.colunas }};grid-auto-rows:{{ j.lado }}"><x-cada lista="j.pecas" como="q"><button class="peca {{ q.cl }}" aria-label="{{ q.rotulo }}" ao-tocar="q.tocar"><svg viewBox="0 0 50 50" aria-hidden="true"><path class="cabo" style="transform:rotate({{ q.rot }})" d="{{ q.d }}"/><circle cx="25" cy="25" r="15"/><path class="desenho" d="{{ q.icone }}"/></svg></button></x-cada></div>
+    <p class="msg" style="color:{{ corMsg }}">{{ msg }}</p>
+  </div></x-se>
+
+  <x-se quando="ver.lotacao"><div class="coluna centro">
+    <x-se quando="j.ver"><div class="placa-paragem"><small>{{ j.passo }}</small><strong>{{ j.titulo }}</strong></div>
+    <div class="carruagens"><x-cada lista="j.carruagens" como="c"><div class="carruagem"><small>{{ c.nome }}</small><x-se quando="c.partida"><b>{{ c.q }}</b></x-se><x-se quando="c.mexe"><span class="sai">{{ c.sai }}</span><span class="entra">{{ c.entra }}</span></x-se></div></x-cada></div></x-se>
+    <x-se quando="j.perguntar"><h3 class="pergunta">{{ j.pergunta }}</h3><div class="dois opcoes"><x-cada lista="j.opcoes" como="o"><button class="bt claro grande" ao-tocar="o.tocar">{{ o.txt }}</button></x-cada></div></x-se>
+    <div class="tempo"><i style="width:{{ j.tempo }}"></i></div>
+    <p class="msg" style="color:{{ corMsg }}">{{ msg }}</p>
+  </div></x-se>
+
+  <x-se quando="ver.perdidos"><div class="coluna centro">
+    <div class="ficha"><x-cada lista="j.pistas" como="p"><span>{{ p.txt }}</span></x-cada></div>
+    <div class="prateleira"><x-cada lista="j.objetos" como="o"><button aria-label="{{ o.rotulo }}" ao-tocar="o.tocar"><svg viewBox="0 0 60 60" aria-hidden="true"><path class="pega" d="{{ o.pega }}"/><path class="corpo" d="{{ o.corpo }}" style="fill:{{ o.cor }}"/><path class="padrao" d="{{ o.padrao }}" style="stroke-width:{{ o.larg }}"/><path class="etiqueta" d="{{ o.etiqueta }}"/></svg></button></x-cada></div>
+    <p class="msg" style="color:{{ corMsg }}">{{ msg }}</p>
+  </div></x-se>
+
+  <x-se quando="ver.transbordo"><div class="coluna centro">
+    <h3 class="pergunta">Qual chega primeiro a {{ j.para }}?</h3>
+    <div class="tempo"><i style="width:{{ j.tempo }}"></i></div>
+    <div class="percursos"><x-cada lista="j.opcoes" como="o"><button ao-tocar="o.tocar"><strong>{{ o.letra }}</strong><span class="etapas"><span>Parte às <b>{{ o.p }}</b>, viagem de <b>{{ o.d }}</b></span><x-se quando="o.troca"><span>Muda em {{ o.est }}, <b>{{ o.pe }}</b></span><span>Às <b>{{ o.a }}</b> ou <b>{{ o.b }}</b>, mais <b>{{ o.d2 }}</b></span></x-se></span></button></x-cada></div>
+    <p class="msg" style="color:{{ corMsg }}">{{ msg }}</p>
+  </div></x-se>
+
+  <x-se quando="ver.via"><div class="coluna centro">
+    <div class="tabuleiro vias" style="height:410px"><x-cada lista="j.faixas" como="f"><button class="via-f" style="left:{{ f.x }};background-position-y:{{ j.chao }}" aria-label="{{ f.rotulo }}" ao-baixar="f.ir" ao-tocar="f.clicar"></button></x-cada><x-cada lista="j.itens" como="q"><div class="item {{ q.cl }}" style="left:{{ q.x }};top:{{ q.y }}"></div></x-cada><div class="trem-via {{ j.tremCl }}" style="left:{{ j.trem }}"><i></i></div></div>
+    <p class="msg" style="color:{{ corMsg }}">{{ msg }}</p>
+    <div class="dois"><button class="bt azul grande" aria-label="Esquerda" ao-baixar="j.esq" ao-tocar="j.esqC">Esquerda</button><button class="bt azul grande" aria-label="Direita" ao-baixar="j.dir" ao-tocar="j.dirC">Direita</button></div>
+  </div></x-se>
+  </div>
+</section>
+</x-se>
+
+<x-se quando="paragem">
+<section class="ecra paragem">
+  <div class="placa-estacao"><small>{{ paragemSub }}</small><strong>{{ para }}</strong></div>
+  <h2 class="veredicto">{{ veredicto }}</h2>
+  <p class="fizeste">+{{ ganho }}</p>
+  <div class="tabela"><x-cada lista="tabela" como="l"><div class="{{ l.cl }}" style="--i:{{ l.i }}"><strong>{{ l.lugar }}</strong><b>{{ l.nome }}</b><span>+{{ l.neste }}</span><strong>{{ l.total }}</strong></div></x-cada></div>
+  <p class="nota">{{ notaTabela }}</p>
+  <div class="mola"></div>
+  <x-se quando="podeSaltar"><button class="bt amarelo grande" ao-tocar="saltar">{{ seguinteTxt }}</button></x-se>
+  <x-se quando="esperar"><p class="esperar">{{ seguinteTxt }} em <b>{{ conta }}</b></p></x-se>
+  <x-se quando="podeSair"><button class="bt escuro" ao-tocar="desembarcar">Saio nesta paragem</button></x-se>
+</section>
+</x-se>
+
+<x-se quando="fim">
+<section class="ecra fim">
+  <small class="fim-sub">{{ fimSub }}</small>
+  <h2 class="logo menor">{{ fimTitulo }}</h2>
+  <x-se quando="podio"><div class="podio"><x-cada lista="podio" como="p"><div class="{{ p.cl }}"><b>{{ p.nome }}</b><span>{{ p.total }}</span><i>{{ p.lugar }}</i></div></x-cada></div></x-se>
+  <div class="tabela"><x-cada lista="restantes" como="l"><div class="{{ l.cl }}"><strong>{{ l.lugar }}</strong><b>{{ l.nome }}</b><span></span><strong>{{ l.total }}</strong></div></x-cada></div>
+  <p class="nota">{{ fimNota }}</p>
+  <div class="mola"></div>
+  <button class="bt amarelo grande" ao-tocar="outraVez">{{ outraTxt }}</button>
+  <button class="bt escuro" ao-tocar="voltar">{{ sairTxt }}</button>
+</section>
+</x-se>
+
+<x-se quando="pausa">
+<div class="veu" role="dialog" aria-modal="true" aria-label="Pausa"><div class="janela"><h2>{{ pausaTitulo }}</h2><p>{{ pausaTxt }}</p><button class="bt amarelo grande" ao-tocar="fecharPausa">Continuar</button><div class="dois"><button class="bt escuro" ao-tocar="mudarSom">{{ somTxt }}</button><button class="bt escuro" ao-tocar="mudarMusica">{{ musicaTxt }}</button></div><x-se quando="podeSaltar"><button class="bt escuro" ao-tocar="saltar">Saltar para a paragem</button></x-se><button class="bt vermelho" ao-tocar="voltar">Sair</button></div></div>
+</x-se>
+<x-se quando="semLigacao"><div class="faixa-ligacao" role="status">Sem ligação. A tentar de novo…</div></x-se>
+</template>
+<script type="module" src="app.js"></script>
+</body>
+</html>

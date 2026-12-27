@@ -1,0 +1,15 @@
+# Instalação no Render (render.com). Uma só instância: os jogadores do mesmo comboio têm de estar no mesmo servidor.
+services:
+  - type: web
+    name: o-passageiro
+    runtime: node
+    region: frankfurt
+    plan: free            # grátis para experimentar. Adormece após 15 minutos sem pedidos.
+    buildCommand: node testes/horario.js
+    startCommand: node servidor.js
+    healthCheckPath: /saude
+    envVars:
+      - key: NODE_VERSION
+        value: 26.15.1
+      - key: ONLINE
+        value: "1"
