@@ -31,15 +31,17 @@ Noutro alojamento com Node.js: `node servidor.js` com `ONLINE=1` e `PORT` defini
 - **Passe:** cada jogador tem um código de 16 letras e números, sem email nem palavra-passe. A base de dados guarda só a impressão digital do código, a alcunha, os pontos e as medalhas. Um passe parado há um ano é apagado, e o jogador pode apagá-lo em «Mudar de telemóvel».
 - **Classificações:** uma por linha, de segunda a domingo. Contam os comboios do horário. As salas de amigos contam para o passe, mas não para a linha. Viajar sozinho e treinar não contam.
 
-### Guardar o progresso na internet (Upstash)
+### Guardar o progresso na internet (Neon)
 
-O Render grátis apaga os ficheiros quando reinicia, por isso o progresso precisa de uma base de dados. Neste computador fica em `dados/progresso.json`.
+O Render grátis apaga os ficheiros quando reinicia, por isso o progresso vai para uma base de dados Postgres. Neste computador fica em `dados/progresso.json`.
 
-1. Criar uma conta em https://upstash.com e uma base de dados Redis grátis numa região da Europa, de preferência Frankfurt.
-2. Copiar `UPSTASH_REDIS_REST_URL` e `UPSTASH_REDIS_REST_TOKEN`.
-3. No Render, em o-passageiro > Environment, acrescentar as duas variáveis com esses nomes. O token é secreto: não vai para o código.
+1. Criar uma conta em https://neon.com (plano grátis, sem cartão) e um projeto na região AWS Europe (Frankfurt). A região não se pode mudar depois.
+2. Em Connect, copiar a ligação que começa por `postgresql://`. Tem a palavra-passe lá dentro: é secreta e não vai para o código.
+3. No Render, em o-passageiro > Environment, criar a variável `DATABASE_URL` com essa ligação.
 
-Sem estas variáveis o jogo funciona, mas avisa que o progresso se perde quando o servidor reinicia.
+As tabelas criam-se sozinhas. O plano grátis dá 100 horas de computação por mês (400 horas acordada, no tamanho mais pequeno) e adormece após 5 minutos parada. Por isso o servidor grava em grupos: se falhar de repente, podem perder-se até 10 minutos de progresso. Num reinício normal grava antes de fechar. Se as horas acabarem, joga-se na mesma e o progresso espera na memória do servidor.
+
+Serve qualquer Postgres com certificado válido. Sem `DATABASE_URL` o jogo funciona, mas avisa que o progresso se perde quando o servidor reinicia.
 
 ## Ficheiros
 
@@ -49,7 +51,7 @@ Sem estas variáveis o jogo funciona, mas avisa que o progresso se perde quando 
 - `publico/horarios-cp.js`: 902 comboios tirados dos PDF da CP (Cascais desde 8/11/2026, Sintra e Azambuja desde 13/12/2026).
 - `publico/jogos.js`: os 18 minijogos.
 - `publico/app.js`, `motor.js`, `index.html`, `estilo.css`, `cena.js`, `som.js`: ecrãs, visual e som.
-- `testes/`: confere o horário e joga todos os jogos automaticamente (`npm test`). `node testes/carga.js 600 20` simula 600 jogadores.
+- `testes/`: confere o horário e joga todos os jogos automaticamente (`npm test`). `node testes/carga.js 600 20` simula 600 jogadores. `TESTE_PG=postgres://…` corre os testes do progresso num Postgres deste computador (apaga as tabelas).
 - `progresso.js`, `dados.js`: passe, classificações e onde ficam guardados. `publico/premios.js`: níveis e medalhas.
 - `render.yaml`: instalação no Render.
 

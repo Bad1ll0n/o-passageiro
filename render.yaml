@@ -5,7 +5,7 @@ services:
     runtime: node
     region: frankfurt
     plan: free            # grátis para experimentar. Adormece após 15 minutos sem pedidos.
-    buildCommand: node testes/horario.js
+    buildCommand: npm ci --ignore-scripts && node testes/horario.js
     startCommand: node servidor.js
     healthCheckPath: /saude
     envVars:
@@ -13,8 +13,6 @@ services:
         value: 26.15.1
       - key: ONLINE
         value: "1"
-      # Base de dados do progresso. Os valores põem-se no painel do Render, nunca aqui.
-      - key: UPSTASH_REDIS_REST_URL
-        sync: false
-      - key: UPSTASH_REDIS_REST_TOKEN
+      # Postgres do progresso (Neon). O valor põe-se no painel do Render, nunca aqui.
+      - key: DATABASE_URL
         sync: false

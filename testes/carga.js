@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { Jogo } from '../publico/jogos.js';
 const N = +process.argv[2] || 600, SEG = +process.argv[3] || 25, PORT = 4190, w = (n) => new Promise((r) => setTimeout(r, n));
-const srv = spawn(process.execPath, ['--input-type=module', '-e', `await import('./servidor.js'); let l = performance.now(), pior = 0; setInterval(() => { const n = performance.now(); pior = Math.max(pior, n - l - 50); l = n; }, 50); setInterval(() => { const c = process.cpuUsage(); console.log('M ' + JSON.stringify({ cpu: (c.user + c.system) / 1e6, mem: process.memoryUsage().rss / 1e6, pior })); }, 500);`], { env: { ...process.env, PORT, ONLINE: '1', UPSTASH_REDIS_REST_URL: '' }, stdio: ['ignore', 'pipe', 'inherit'] });
+const srv = spawn(process.execPath, ['--input-type=module', '-e', `await import('./servidor.js'); let l = performance.now(), pior = 0; setInterval(() => { const n = performance.now(); pior = Math.max(pior, n - l - 50); l = n; }, 50); setInterval(() => { const c = process.cpuUsage(); console.log('M ' + JSON.stringify({ cpu: (c.user + c.system) / 1e6, mem: process.memoryUsage().rss / 1e6, pior })); }, 500);`], { env: { ...process.env, PORT, ONLINE: '1', DATABASE_URL: process.env.TESTE_PG || '' }, stdio: ['ignore', 'pipe', 'inherit'] });
 let m = {}, linha = ''; srv.stdout.on('data', (d) => { linha += d; const l = linha.split('\n'); linha = l.pop(); for (const x of l) if (x.startsWith('M ')) m = JSON.parse(x.slice(2)); });
 await w(1200);
 const agente = new http.Agent({ keepAlive: true, maxSockets: 100 }), erros = {}, falhou = (k) => { erros[k] = (erros[k] || 0) + 1; };

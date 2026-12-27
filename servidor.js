@@ -21,7 +21,7 @@ const MAX_CARRUAGEM = 50, MAX_JOGADORES = Number(process.env.MAX_JOGADORES) || 2
 const AUSENTE = 120000, SALA_VAZIA = 600000;   // tempo para ir a outra aplicação partilhar o código e voltar
 
 // ---------- Progresso ----------
-const progresso = new Progresso(await abrirDados({ url: process.env.UPSTASH_REDIS_REST_URL, token: process.env.UPSTASH_REDIS_REST_TOKEN, ficheiro: process.env.DADOS || (ONLINE ? null : path.join(AQUI, 'dados', 'progresso.json')) }));
+const progresso = new Progresso(await abrirDados({ ligacao: process.env.DATABASE_URL, ficheiro: process.env.DADOS || (ONLINE ? null : path.join(AQUI, 'dados', 'progresso.json')) }));
 const SEGREDO = await progresso.segredo();
 // A semente de cada jogo só se conhece quando ele começa: ninguém o pode treinar antes.
 const grao = (s, seg) => createHmac('sha256', SEGREDO).update((s.comboio || s.id + '/' + s.viagem.semente) + '/' + seg).digest().readUInt32BE(0) % 1e9;
@@ -123,7 +123,8 @@ setInterval(() => {
 }, 100);
 setInterval(() => { for (const s of salas.values()) if (s.mudou.size) difundirPontos(s); }, 700);
 setInterval(() => { for (const j of jogadores.values()) escrever(j, ': vivo\n\n'); }, 20000);
-setInterval(async () => { await progresso.gravar(); progresso.limpar(new Set([...jogadores.values()].map((j) => j.conta)), Date.now()); }, 60000);
+setInterval(async () => { await progresso.gravarSePreciso(); progresso.limpar(new Set([...jogadores.values()].map((j) => j.conta)), Date.now()); }, 30000);
+progresso.dados.arrumar().catch((e) => console.error(e.message));
 
 // ---------- Pedidos ----------
 // Alcunhas vistas por desconhecidos: trava os insultos mais óbvios.
