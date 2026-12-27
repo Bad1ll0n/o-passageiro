@@ -19,11 +19,7 @@ No telemóvel podes usar "Adicionar ao ecrã principal" para o abrir com ícone.
 
 ## Pôr na internet (Render)
 
-O jogo está preparado, mas ainda não está online. São precisas uma conta no GitHub e outra no Render.
-
-1. Pôr esta pasta num repositório privado do GitHub.
-2. No Render, escolher New > Blueprint e apontar para esse repositório. O ficheiro `render.yaml` trata do resto.
-3. O Render dá um endereço `https://….onrender.com`. É esse que se abre no telemóvel.
+O jogo está em https://o-passageiro.onrender.com, no plano grátis. Cada envio para o ramo `main` do repositório privado `o-passageiro` no GitHub atualiza o site sozinho, segundo o `render.yaml`.
 
 O plano grátis adormece após 15 minutos sem pedidos e demora cerca de 1 minuto a acordar. Para não adormecer, muda-se o plano no Render. Tem de haver só uma instância: quem vai no mesmo comboio tem de estar no mesmo servidor.
 
@@ -44,7 +40,7 @@ Noutro alojamento com Node.js: `node servidor.js` com `ONLINE=1` e `PORT` defini
 
 - Os tempos são os do horário, não a posição real do comboio. Atrasos, greves, supressões e comboios especiais não aparecem.
 - Quando a CP mudar os horários, é preciso atualizar `horarios-cp.js`.
-- Enquanto não estiver na internet, só joga junto quem estiver na rede deste computador.
+- Aberto neste computador, só joga junto quem estiver na mesma rede. Na internet, joga toda a gente.
 - Se o servidor reiniciar a meio, os telemóveis voltam a ligar, mas perdem-se os pontos dessa viagem e as salas de amigos.
 - As alcunhas só têm um filtro simples de insultos.
 - No PDF de Sintra corrigi uma gralha: Queluz-Belas às 19:33, entre 19:10 e 19:15, passou a 19:13.
